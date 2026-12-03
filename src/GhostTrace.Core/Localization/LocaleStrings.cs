@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+
 namespace GhostTrace.Core.Localization;
 
 /// <summary>
@@ -74,7 +77,6 @@ public sealed class LocaleStrings
     public string MoreTracesFmt { get; init; } = "… and {0} more traces in the report";
 
     // ── Scan command: cleanup ──
-    public string NoRemovable { get; init; } = "No removable traces (only execution evidence was found — not deletable).";
     public string PromptRemoveFmt { get; init; } = "Remove traces of \"{0}\"?";
     public string RemovableCountFmt { get; init; } = "({0} removable)";
     public string SelectToRemove { get; init; } = "Select what to remove";
@@ -182,4 +184,45 @@ public sealed class LocaleStrings
     public string UpdLaunching { get; init; } = "Starting the installer — GhostTrace will close now and the new version replaces it.";
     public string UpdErrorFmt { get; init; } = "Update failed: {0}";
     public string UpdCancelled { get; init; } = "Update cancelled — nothing was installed.";
+
+    // ── Console wording: singular/plural + what could not be removed ──
+    public string FindingOne { get; init; } = "finding";
+    public string FindingMany { get; init; } = "findings";
+    public string TraceOne { get; init; } = "trace";
+    public string TraceMany { get; init; } = "traces";
+    public string NothingRemovableHeader { get; init; } = "Nothing can be removed automatically:";
+    public string KeptExecutionFmt { get; init; } = "{0} execution evidence — forensic history, never deleted.";
+    public string KeptHintFmt { get; init; } = "{0} on-disk hint(s) — similar name or outside the trusted folders. Check them and delete by hand if they belong to the program.";
+    public string KeptOtherFmt { get; init; } = "{0} informational record(s) (e.g. startup state, installed-program entry) — kept as they are.";
+
+    /// <summary>Friendly names for finding categories, shown in the console table.</summary>
+    public IReadOnlyDictionary<string, string> CategoryLabels { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ExecutionEvidence"] = "Execution",
+        ["FilesystemTrace"] = "Leftover on disk",
+        ["FilesystemTraceHint"] = "Disk hint",
+        ["File"] = "File",
+        ["StartupApproved"] = "Startup state",
+        ["PersistenceRegistryRun"] = "Run key",
+        ["PersistenceStartupFile"] = "Startup folder",
+        ["Service"] = "Service",
+        ["ServicePersistence"] = "Service",
+        ["ScheduledTask"] = "Scheduled task",
+        ["ScheduledTaskCacheEntry"] = "Task cache",
+        ["WmiPersistence"] = "WMI persistence",
+        ["InstalledProgram"] = "Installed program",
+        ["RecentDoc"] = "Recent document",
+        ["UsbDevice"] = "USB device",
+        ["NetworkProfile"] = "Network",
+        ["RdpConnection"] = "RDP connection",
+        ["PowerShellCommand"] = "PowerShell",
+    };
+
+    /// <summary>The friendly label for <paramref name="category"/>, or the category itself.</summary>
+    public string CategoryLabel(string category)
+    {
+        if (CategoryLabels.TryGetValue(category, out var label)) return label;
+        if (category.StartsWith("Asep", StringComparison.OrdinalIgnoreCase)) return "ASEP";
+        return category;
+    }
 }

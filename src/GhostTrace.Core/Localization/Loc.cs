@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace GhostTrace.Core.Localization;
@@ -117,7 +118,6 @@ public static class Loc
         NoTracesFoundFmt = "Nenhum rastro de {0} encontrado.",
         MoreTracesFmt = "… e mais {0} rastros no relatório",
 
-        NoRemovable = "Nenhum rastro removível (apenas evidência de execução foi encontrada — não é apagável).",
         PromptRemoveFmt = "Remover rastros de \"{0}\"?",
         RemovableCountFmt = "({0} removíveis)",
         SelectToRemove = "Selecione o que remover",
@@ -219,6 +219,36 @@ public static class Loc
         UpdLaunching = "Iniciando o instalador — o GhostTrace vai fechar agora e a nova versão o substitui.",
         UpdErrorFmt = "Falha na atualização: {0}",
         UpdCancelled = "Atualização cancelada — nada foi instalado.",
+
+        FindingOne = "achado",
+        FindingMany = "achados",
+        TraceOne = "rastro",
+        TraceMany = "rastros",
+        NothingRemovableHeader = "Nada pode ser removido automaticamente:",
+        KeptExecutionFmt = "{0} evidência(s) de execução — histórico forense, nunca é apagado.",
+        KeptHintFmt = "{0} pista(s) no disco — nome parecido ou fora das pastas confiáveis. Confira e apague à mão se forem do programa.",
+        KeptOtherFmt = "{0} registro(s) informativo(s) (ex.: estado de inicialização, programa instalado) — mantidos como estão.",
+        CategoryLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ExecutionEvidence"] = "Execução",
+            ["FilesystemTrace"] = "Sobra no disco",
+            ["FilesystemTraceHint"] = "Pista no disco",
+            ["File"] = "Arquivo",
+            ["StartupApproved"] = "Inicialização",
+            ["PersistenceRegistryRun"] = "Chave Run",
+            ["PersistenceStartupFile"] = "Pasta Inicializar",
+            ["Service"] = "Serviço",
+            ["ServicePersistence"] = "Serviço",
+            ["ScheduledTask"] = "Tarefa agendada",
+            ["ScheduledTaskCacheEntry"] = "Cache de tarefas",
+            ["WmiPersistence"] = "Persistência WMI",
+            ["InstalledProgram"] = "Programa instalado",
+            ["RecentDoc"] = "Documento recente",
+            ["UsbDevice"] = "Dispositivo USB",
+            ["NetworkProfile"] = "Rede",
+            ["RdpConnection"] = "Conexão RDP",
+            ["PowerShellCommand"] = "PowerShell",
+        },
     };
 
     public static readonly LocaleStrings Spanish = new()
@@ -284,7 +314,6 @@ public static class Loc
         NoTracesFoundFmt = "No se encontraron rastros de {0}.",
         MoreTracesFmt = "… y {0} rastros más en el informe",
 
-        NoRemovable = "Sin rastros eliminables (solo se encontró evidencia de ejecución — no eliminable).",
         PromptRemoveFmt = "¿Eliminar rastros de \"{0}\"?",
         RemovableCountFmt = "({0} eliminables)",
         SelectToRemove = "Seleccione qué eliminar",
@@ -386,5 +415,35 @@ public static class Loc
         UpdLaunching = "Iniciando el instalador — GhostTrace se cerrará ahora y la nueva versión lo reemplazará.",
         UpdErrorFmt = "Error al actualizar: {0}",
         UpdCancelled = "Actualización cancelada — no se instaló nada.",
+
+        FindingOne = "hallazgo",
+        FindingMany = "hallazgos",
+        TraceOne = "rastro",
+        TraceMany = "rastros",
+        NothingRemovableHeader = "No se puede eliminar nada automáticamente:",
+        KeptExecutionFmt = "{0} evidencia(s) de ejecución — historial forense, nunca se borra.",
+        KeptHintFmt = "{0} pista(s) en disco — nombre parecido o fuera de las carpetas de confianza. Revísalas y bórralas a mano si son del programa.",
+        KeptOtherFmt = "{0} registro(s) informativo(s) (p. ej. estado de inicio, programa instalado) — se mantienen.",
+        CategoryLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ExecutionEvidence"] = "Ejecución",
+            ["FilesystemTrace"] = "Resto en disco",
+            ["FilesystemTraceHint"] = "Pista en disco",
+            ["File"] = "Archivo",
+            ["StartupApproved"] = "Inicio",
+            ["PersistenceRegistryRun"] = "Clave Run",
+            ["PersistenceStartupFile"] = "Carpeta Inicio",
+            ["Service"] = "Servicio",
+            ["ServicePersistence"] = "Servicio",
+            ["ScheduledTask"] = "Tarea programada",
+            ["ScheduledTaskCacheEntry"] = "Caché de tareas",
+            ["WmiPersistence"] = "Persistencia WMI",
+            ["InstalledProgram"] = "Programa instalado",
+            ["RecentDoc"] = "Documento reciente",
+            ["UsbDevice"] = "Dispositivo USB",
+            ["NetworkProfile"] = "Red",
+            ["RdpConnection"] = "Conexión RDP",
+            ["PowerShellCommand"] = "PowerShell",
+        },
     };
 }
