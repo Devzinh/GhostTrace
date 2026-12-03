@@ -1,12 +1,14 @@
 name: Release GhostTrace
 
-# Every push to main that changes the product publishes a new release automatically:
+# Pushes to main that change the product publish a new release automatically, built
+# from the latest main. Releases run one at a time: pushes that land while one is
+# running are batched into the next release (their commits are already in it).
 #   · the version is the highest existing v* tag with the patch bumped (1.5.0 → 1.5.1);
 #   · raising <GhostTraceVersion> in Directory.Build.props above the latest tag releases
 #     exactly that version instead (use it for minor/major bumps);
 #   · "Run workflow" lets you pick patch / minor / major by hand;
 #   · pushing a v* tag yourself still releases that exact version.
-# The release is published (not a draft) so `ghosttrace update` can find it.
+# The release is published (not a draft) so `GhostTrace.CLI update` can find it.
 on:
   push:
     branches:
@@ -19,7 +21,8 @@ on:
       - "docs/**"
       - "assets/readme/**"
       - "LICENSE"
-      - ".github/workflows/ci.yml"
+      # Workflow / repo-config edits do not change the shipped product.
+      - ".github/**"
   workflow_dispatch:
     inputs:
       bump:
