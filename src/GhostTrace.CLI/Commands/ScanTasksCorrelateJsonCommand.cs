@@ -1,6 +1,5 @@
 using System;
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Threading;
@@ -18,23 +17,18 @@ public static class ScanTasksCorrelateJsonCommand
     {
         var command = new Command("scan-tasks-correlate-json", "Performs an advanced correlation of COM and TaskCache Registry to detect Ghost Tasks (T1053.005).");
 
-        var outputOption = new Option<FileInfo>(
-            name: "--output",
-            description: "The path to the output JSON file."
-        ) { IsRequired = true };
-        
-        command.AddOption(outputOption);
-
-        command.SetHandler(async (InvocationContext context) =>
+        var outputOption = new Option<FileInfo>("--output")
         {
-            var outputInfo = context.ParseResult.GetValueForOption(outputOption)!;
-            using var cancellationSource = new CancellationTokenSource();
-            ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
-            {
-                eventArgs.Cancel = true;
-                cancellationSource.Cancel();
-            };
-            Console.CancelKeyPress += cancelHandler;
+            Description = "The path to the output JSON file.",
+            Required = true
+        };
+
+        command.Options.Add(outputOption);
+
+        command.SetAction(async (parseResult, cancellationToken) =>
+        {
+            var outputInfo = parseResult.GetRequiredValue(outputOption);
+            using var cancellation = new ConsoleCancellationScope(cancellationToken);
 
             try
             {
@@ -50,7 +44,7 @@ public static class ScanTasksCorrelateJsonCommand
                 var result = await orchestrator.RunCorrelationAsync(
                     comContext,
                     regContext,
-                    cancellationToken: cancellationSource.Token);
+                    cancellationToken: cancellation.Token);
 
                 var descriptor = new ReportDescriptor(
                     Title: "GhostTrace Scheduled Tasks Correlation Report",
@@ -63,18 +57,13 @@ public static class ScanTasksCorrelateJsonCommand
                 bool ok = await JsonReportHelper.TryWritePayloadAsync(
                     outputInfo,
                     descriptor,
-                    result,
-                    cancellationSource.Token);
-                context.ExitCode = ok ? 0 : 1;
+                    result);
+                return ok ? 0 : 1;
             }
             catch (OperationCanceledException)
             {
                 Console.WriteLine("[INFO] Scheduled Tasks correlation cancelled.");
-                context.ExitCode = 130;
-            }
-            finally
-            {
-                Console.CancelKeyPress -= cancelHandler;
+                return 130;
             }
         });
 

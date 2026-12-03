@@ -10,6 +10,7 @@ using Xunit;
 
 namespace GhostTrace.Tests.Unit.Core.Reporting;
 
+[Collection(LocalizationCollection.Name)]
 [SupportedOSPlatform("windows")]
 public class TxtReportWriterTests
 {

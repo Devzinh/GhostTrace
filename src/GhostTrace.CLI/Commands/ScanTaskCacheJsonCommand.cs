@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Runtime.Versioning;
 using GhostTrace.Modules.ScheduledTasks;
 using GhostTrace.CLI.Runtime;
@@ -15,27 +14,28 @@ public sealed class ScanTaskCacheJsonCommand : Command
     public ScanTaskCacheJsonCommand()
         : base("scan-taskcache-json", "Runs a Windows Task Cache Registry scan and outputs a JSON report.")
     {
-        var outputArgument = new Argument<FileInfo>(
-            name: "outputPath",
-            description: "The path to the output JSON file.");
-
-        AddArgument(outputArgument);
-
-        this.SetHandler(async (InvocationContext context) =>
+        var outputArgument = new Argument<FileInfo>("outputPath")
         {
-            var outputInfo = context.ParseResult.GetValueForArgument(outputArgument)!;
-            context.ExitCode = await ExecuteAsync(outputInfo);
+            Description = "The path to the output JSON file."
+        };
+
+        Arguments.Add(outputArgument);
+
+        SetAction(async (parseResult, cancellationToken) =>
+        {
+            var outputInfo = parseResult.GetRequiredValue(outputArgument);
+            return await ExecuteAsync(outputInfo, cancellationToken);
         });
     }
 
-    private async Task<int> ExecuteAsync(FileInfo outputInfo)
+    private static async Task<int> ExecuteAsync(FileInfo outputInfo, CancellationToken cancellationToken)
     {
         Console.WriteLine("[INFO] Starting Task Cache scan...");
         Console.WriteLine("[INFO] Targets:     HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\TaskCache\\Tree");
         Console.WriteLine($"[INFO] Output File: {outputInfo.FullName}");
 
-        bool ok = await SingleModuleJsonRunner.RunAsync(
-            new TaskCacheScanModule(), "Task Cache Scan Report", outputInfo);
-        return ok ? 0 : 1;
+        return await SingleModuleJsonRunner.RunAsync(
+            new TaskCacheScanModule(), "Task Cache Scan Report", outputInfo,
+            cancellationToken: cancellationToken);
     }
 }

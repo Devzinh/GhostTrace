@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Runtime.Versioning;
 using GhostTrace.Modules.Filesystem;
 using GhostTrace.CLI.Runtime;
@@ -16,26 +15,28 @@ public sealed class ScanFsJsonCommand : Command
     public ScanFsJsonCommand()
         : base("scan-fs-json", "Runs a filesystem scan and outputs a JSON report.")
     {
-        var targetArgument = new Argument<DirectoryInfo>(
-            name: "targetPath",
-            description: "The target directory to scan.");
-
-        var outputArgument = new Argument<FileInfo>(
-            name: "outputPath",
-            description: "The path to the output JSON file.");
-
-        AddArgument(targetArgument);
-        AddArgument(outputArgument);
-
-        this.SetHandler(async (InvocationContext context) =>
+        var targetArgument = new Argument<DirectoryInfo>("targetPath")
         {
-            var targetInfo = context.ParseResult.GetValueForArgument(targetArgument)!;
-            var outputInfo = context.ParseResult.GetValueForArgument(outputArgument)!;
-            context.ExitCode = await ExecuteAsync(targetInfo, outputInfo);
+            Description = "The target directory to scan."
+        };
+
+        var outputArgument = new Argument<FileInfo>("outputPath")
+        {
+            Description = "The path to the output JSON file."
+        };
+
+        Arguments.Add(targetArgument);
+        Arguments.Add(outputArgument);
+
+        SetAction(async (parseResult, cancellationToken) =>
+        {
+            var targetInfo = parseResult.GetRequiredValue(targetArgument);
+            var outputInfo = parseResult.GetRequiredValue(outputArgument);
+            return await ExecuteAsync(targetInfo, outputInfo, cancellationToken);
         });
     }
 
-    private async Task<int> ExecuteAsync(DirectoryInfo targetInfo, FileInfo outputInfo)
+    private static async Task<int> ExecuteAsync(DirectoryInfo targetInfo, FileInfo outputInfo, CancellationToken cancellationToken)
     {
         if (!targetInfo.Exists)
         {
@@ -47,12 +48,12 @@ public sealed class ScanFsJsonCommand : Command
         Console.WriteLine($"[INFO] Target Directory: {targetInfo.FullName}");
         Console.WriteLine($"[INFO] Output File:      {outputInfo.FullName}");
 
-        bool ok = await SingleModuleJsonRunner.RunAsync(
+        return await SingleModuleJsonRunner.RunAsync(
             new FilesystemScanModule(), "Filesystem Scan Report", outputInfo,
             options: new Dictionary<string, string>
             {
                 ["targetPath"] = targetInfo.FullName
-            });
-        return ok ? 0 : 1;
+            },
+            cancellationToken: cancellationToken);
     }
 }

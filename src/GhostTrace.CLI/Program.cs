@@ -9,11 +9,20 @@ using GhostTrace.Core.Localization;
 
 // Resolve the UI language from the OS, with an optional `--lang xx` override.
 Loc.InitializeFromOs();
-var langArg = Array.IndexOf(args, "--lang");
+var langArg = Array.FindIndex(args, a => a.Equals("--lang", StringComparison.OrdinalIgnoreCase));
 if (langArg >= 0 && langArg + 1 < args.Length)
 {
     Loc.SetLanguage(args[langArg + 1]);
     args = args.Where((_, i) => i != langArg && i != langArg + 1).ToArray();
+}
+else
+{
+    var inline = Array.FindIndex(args, a => a.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase));
+    if (inline >= 0)
+    {
+        Loc.SetLanguage(args[inline]["--lang=".Length..]);
+        args = args.Where((_, i) => i != inline).ToArray();
+    }
 }
 
 if (!OperatingSystem.IsWindows())
@@ -42,18 +51,21 @@ if (args.Length == 0)
     return 0;
 }
 
-var rootCommand = new RootCommand("GhostTrace Forensic Scanner")
+var rootCommand = new RootCommand("GhostTrace — local Windows forensic trace hunter. Run without arguments for the interactive menu.")
 {
-    new ScanTestJsonCommand(),
+    new ScanCommand(),
+    ScanTasksCorrelateJsonCommand.Create(),
+    new ScanPersistJsonCommand(),
+    new ScanTasksJsonCommand(),
+    new ScanTaskCacheJsonCommand(),
     new ScanFsJsonCommand(),
+    new ScanRegJsonCommand(),
+    new ScanEvtJsonCommand(),
+    new ScanTestJsonCommand(),
 };
 
-rootCommand.Add(new ScanRegJsonCommand());
-rootCommand.Add(new ScanEvtJsonCommand());
-rootCommand.Add(new ScanPersistJsonCommand());
-rootCommand.Add(new ScanTasksJsonCommand());
-rootCommand.Add(new ScanTaskCacheJsonCommand());
-rootCommand.Add(ScanTasksCorrelateJsonCommand.Create());
-rootCommand.Add(new ScanCommand());
-
-return await rootCommand.InvokeAsync(args);
+// Every command handles Ctrl+C itself (cooperative cancellation, never a hard kill in
+// the middle of a report write or a cleanup), so the framework's own handler — which
+// terminates the process after a short grace period — is disabled.
+var invocation = new InvocationConfiguration { ProcessTerminationTimeout = null };
+return await rootCommand.Parse(args).InvokeAsync(invocation);

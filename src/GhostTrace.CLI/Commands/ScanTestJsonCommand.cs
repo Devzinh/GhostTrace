@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using GhostTrace.Modules;
 using GhostTrace.CLI.Runtime;
 
@@ -13,26 +12,23 @@ public sealed class ScanTestJsonCommand : Command
     public ScanTestJsonCommand()
         : base("scan-test-json", "Runs a test scan pipeline and outputs a JSON report.")
     {
-        var outputArgument = new Argument<FileInfo>(
-            name: "outputPath",
-            description: "The path to the output JSON file.");
-
-        AddArgument(outputArgument);
-
-        this.SetHandler(async (InvocationContext context) =>
+        var outputArgument = new Argument<FileInfo>("outputPath")
         {
-            var outputInfo = context.ParseResult.GetValueForArgument(outputArgument)!;
-            context.ExitCode = await ExecuteAsync(outputInfo);
-        });
+            Description = "The path to the output JSON file."
+        };
+
+        Arguments.Add(outputArgument);
+
+        SetAction((parseResult, cancellationToken) =>
+            ExecuteAsync(parseResult.GetRequiredValue(outputArgument), cancellationToken));
     }
 
-    private async Task<int> ExecuteAsync(FileInfo outputInfo)
+    private static async Task<int> ExecuteAsync(FileInfo outputInfo, CancellationToken cancellationToken)
     {
         Console.WriteLine("[INFO] Starting test scan pipeline...");
         Console.WriteLine($"[INFO] Output will be saved to: {outputInfo.FullName}");
 
-        bool ok = await SingleModuleJsonRunner.RunAsync(
-            new EchoScanModule(), "CLI Test Scan", outputInfo);
-        return ok ? 0 : 1;
+        return await SingleModuleJsonRunner.RunAsync(
+            new EchoScanModule(), "CLI Test Scan", outputInfo, cancellationToken: cancellationToken);
     }
 }

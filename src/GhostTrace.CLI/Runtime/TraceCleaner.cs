@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using GhostTrace.Core.Localization;
 using GhostTrace.Core.Models;
 using GhostTrace.Core.Reports;
+using GhostTrace.Modules.Common;
 using Microsoft.Win32;
 
 namespace GhostTrace.CLI.Runtime;
@@ -105,8 +106,17 @@ internal static class TraceCleaner
         string name;
         try { name = Path.GetFileName(f.Source.TrimEnd('\\', '/')); }
         catch { return false; }
-             return !string.IsNullOrEmpty(name) &&
-                 string.Equals(name, targetName, StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(name)) return false;
+
+        string target = targetName.Trim();
+        if (string.Equals(name, target, StringComparison.OrdinalIgnoreCase)) return true;
+
+        // Files may also match on their stem: a Startup shortcut "NVIDIA.lnk" or a
+        // leftover "nvidia.log" belongs to the hunted "nvidia". Folders must match exactly.
+        bool isFileFinding = !string.Equals(f.Category, "FilesystemTrace", StringComparison.OrdinalIgnoreCase)
+                             || !SafeIsDirectory(f.Source);
+        return isFileFinding &&
+               string.Equals(Path.GetFileNameWithoutExtension(name), target, StringComparison.OrdinalIgnoreCase);
     }
 
     private static CleanupOutcome RemoveFilesystem(string path)
@@ -184,7 +194,18 @@ internal static class TraceCleaner
     /// AppData\Local / Roaming / LocalLow). The roots themselves, drive roots and any
     /// deeper or unrelated path are rejected.
     /// </summary>
-    internal static bool IsTrustedRemovableDirectory(string path) => HasTrustedParent(path);
+    internal static bool IsTrustedRemovableDirectory(string path)
+    {
+        string name;
+        try { name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))); }
+        catch { return false; }
+
+        // Shared OS / platform folders (Microsoft, Common Files, Temp, Packages…) are never
+        // product-owned, whatever the hunted name was.
+        if (ProtectedLocations.IsSharedFolderName(name)) return false;
+
+        return HasTrustedParent(path);
+    }
 
     /// <summary>
     /// Trust rule for single-file deletion: the file must sit directly in a curated

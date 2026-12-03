@@ -145,8 +145,11 @@ public static class PrefetchParser
             throw new PrefetchFormatException($"Invalid SCCA signature: 0x{signature:X8}");
         }
 
-        // Extracted directly from file name as requested
-        string fileName = System.IO.Path.GetFileNameWithoutExtension(filePath);
+        // Executable name and hash come from the .pf file name ("NOTEPAD.EXE-D8414F97.pf").
+        // Split on both separators so a Windows path parses identically on any host
+        // (offline analysis of a collected Prefetch folder, unit tests on CI runners).
+        string leaf = filePath[(filePath.LastIndexOfAny(new[] { '\\', '/' }) + 1)..];
+        string fileName = leaf.EndsWith(".pf", StringComparison.OrdinalIgnoreCase) ? leaf[..^3] : leaf;
         string hashFromPath = "Unknown";
         int dashIndex = fileName.LastIndexOf('-');
         if (dashIndex > 0 && dashIndex < fileName.Length - 1)

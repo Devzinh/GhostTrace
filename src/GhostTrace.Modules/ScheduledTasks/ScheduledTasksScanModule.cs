@@ -120,7 +120,7 @@ public sealed class ScheduledTasksScanModule : IScanModule
                     ExtractTaskDetails(task, builder);
                     c.Collected++;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     builder.AddError($"Failed to read task at index {i} in folder '{currentFolderPath}': {ex.Message}");
                     c.WithError++;
@@ -132,7 +132,7 @@ public sealed class ScheduledTasksScanModule : IScanModule
             }
             ReleaseComObject(tasks);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             builder.AddError($"Error retrieving tasks list for folder '{currentFolderPath}': {ex.Message}");
             c.WithError++;
@@ -152,7 +152,7 @@ public sealed class ScheduledTasksScanModule : IScanModule
                     subFolder = subFolders.Item(i);
                     EnumerateFolder(subFolder, builder, c, ct);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     builder.AddError($"Error opening a subfolder inside '{currentFolderPath}': {ex.Message}");
                     c.WithError++;
@@ -164,7 +164,7 @@ public sealed class ScheduledTasksScanModule : IScanModule
             }
             ReleaseComObject(subFolders);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             builder.AddError($"Error retrieving subfolders for '{currentFolderPath}': {ex.Message}");
             c.WithError++;

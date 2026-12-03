@@ -28,6 +28,8 @@ public sealed class ServicesScanModule : IScanModule
         cancellationToken.ThrowIfCancellationRequested();
 
         var builder = new ScanResultBuilder(Name);
+        string? target = context.GetOption("targetName");
+        if (string.IsNullOrWhiteSpace(target)) target = null;
 
         using var services = RegistryReader.OpenReadOnly(RegistryHive.LocalMachine, ServicesPath);
         if (services == null)
@@ -39,6 +41,7 @@ public sealed class ServicesScanModule : IScanModule
         int total = 0;
         int suspicious = 0;
         int autoStart = 0;
+        int targetMatches = 0;
 
         foreach (var name in services.GetSubKeyNames())
         {
@@ -68,23 +71,33 @@ public sealed class ServicesScanModule : IScanModule
             bool flag = reasons.Count > 0;
             if (flag) suspicious++;
 
-            // Only emit a finding for flagged services to keep the report focused;
-            // everything else is counted in metadata.
-            if (flag)
+            // During a named hunt, a service left behind by the hunted software is a
+            // trace in its own right even when its binary lives in a normal location.
+            bool isTarget = target != null &&
+                (name.Contains(target, StringComparison.OrdinalIgnoreCase) ||
+                 (display?.Contains(target, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 imagePath.Contains(target, StringComparison.OrdinalIgnoreCase));
+            if (isTarget) targetMatches++;
+
+            // Only emit findings for flagged (or hunted) services to keep the report
+            // focused; everything else is counted in metadata.
+            if (flag || isTarget)
             {
+                string suffix = flag ? $" | SUSPICIOUS: {string.Join(", ", reasons)}" : string.Empty;
                 builder.AddFinding(
-                    category: "ServicePersistence",
+                    category: flag ? "ServicePersistence" : "Service",
                     description: display ?? name,
                     source: $"HKLM\\{ServicesPath}\\{name}",
                     timestampUtc: null,
-                    rawValue: $"Start: {startStr} | Type: {typeStr} | Account: {account ?? "-"} | " +
-                              $"ImagePath: {imagePath} | SUSPICIOUS: {string.Join(", ", reasons)}");
+                    rawValue: $"Name: {name} | Start: {startStr} | Type: {typeStr} | Account: {account ?? "-"} | " +
+                              $"ImagePath: {imagePath}{suffix}");
             }
         }
 
         builder.SetMetadata("ServicesEnumerated", total)
                .SetMetadata("AutoStartServices", autoStart)
-               .SetMetadata("SuspiciousServices", suspicious);
+               .SetMetadata("SuspiciousServices", suspicious)
+               .SetMetadata("TargetMatches", targetMatches);
 
         // A clean machine legitimately yields zero suspicious services — that is Success,
         // which the builder already derives (no findings, no errors → Success).
@@ -105,8 +118,18 @@ public sealed class ServicesScanModule : IScanModule
             int end = p.IndexOf('"', 1);
             if (end > 1) return p.Substring(1, end - 1);
         }
-        // Strip a leading NT path prefix and take up to the first space (arguments).
+        // Strip a leading NT path prefix.
         if (p.StartsWith(@"\??\", StringComparison.Ordinal)) p = p.Substring(4);
+
+        // Unquoted paths may legitimately contain spaces ("C:\Program Files\x\svc.exe -k");
+        // cut after the executable extension rather than at the first space.
+        foreach (var ext in new[] { ".exe", ".sys", ".dll" })
+        {
+            int idx = p.IndexOf(ext, StringComparison.OrdinalIgnoreCase);
+            if (idx > 0 && (idx + ext.Length == p.Length || p[idx + ext.Length] == ' '))
+                return p.Substring(0, idx + ext.Length);
+        }
+
         int space = p.IndexOf(' ');
         return space > 0 ? p.Substring(0, space) : p;
     }

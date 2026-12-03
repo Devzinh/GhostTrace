@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Normalize version from tag
         shell: pwsh
@@ -37,7 +37,7 @@ jobs:
           "PROJECT_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
 
@@ -75,6 +75,16 @@ jobs:
             throw "Arquivo não encontrado: $file"
           }
           Write-Host "OK: $file"
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $dir = Join-Path "${{ github.workspace }}" "src/GhostTrace.Installer/bin/x64/Release/en-US"
+          $msi = Get-Item (Join-Path $dir "GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi")
+          $hash = (Get-FileHash $msi.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          # Same layout as `sha256sum`, so it can be checked on any platform.
+          "$hash  $($msi.Name)" | Out-File -FilePath (Join-Path $dir "SHA256SUMS.txt") -Encoding ascii
+          Get-Content (Join-Path $dir "SHA256SUMS.txt")
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -91,8 +101,13 @@ jobs:
 
             > O app detecta o idioma do Windows automaticamente (pt-BR, en-US, es-ES).
 
+            ### Verificação
+            Compare o hash do instalador com `SHA256SUMS.txt`:
+            `Get-FileHash .\GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi -Algorithm SHA256`
+
             ### Requisitos
             - Windows 10/11 x64
             - Executar como Administrador (UAC necessário)
           files: |
             ${{ github.workspace }}/src/GhostTrace.Installer/bin/x64/Release/en-US/GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi
+            ${{ github.workspace }}/src/GhostTrace.Installer/bin/x64/Release/en-US/SHA256SUMS.txt

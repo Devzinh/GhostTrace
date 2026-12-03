@@ -1,20 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.Versioning;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using GhostTrace.CLI.Runtime;
 using GhostTrace.CLI.Tui;
 using GhostTrace.Core.Abstractions;
-using GhostTrace.Core.Localization;
 using GhostTrace.Core.Enums;
+using GhostTrace.Core.Localization;
 using GhostTrace.Core.Models;
 using GhostTrace.Core.Reports;
 using GhostTrace.Modules.Activity;
@@ -35,31 +33,42 @@ namespace GhostTrace.CLI.Commands;
 [SupportedOSPlatform("windows")]
 public class ScanCommand : Command
 {
-
+    /// <summary>Exit codes of the <c>scan</c> command (documented in the README).</summary>
+    public static class ExitCodes
+    {
+        public const int Success = 0;
+        public const int PartialSuccess = 1;
+        public const int Failure = 2;
+        public const int Cancelled = 130;
+    }
 
     public ScanCommand() : base("scan", "Hunt every forensic trace of a piece of software across the whole system.")
     {
-        var nameOption = new Option<string?>(
-            aliases: new[] { "--name", "--filter" },
-            () => null,
-            "Name of the software whose traces to hunt (e.g. 'nvidia'). Omit for a full triage.");
+        var nameOption = new Option<string?>("--name", "--filter")
+        {
+            Description = "Name of the software whose traces to hunt (e.g. 'nvidia'). Omit for a full triage."
+        };
 
-        var outputOption = new Option<string>(
-            "--output",
-            () => Environment.CurrentDirectory,
-            "Directory where the optional .txt report and the cleanup log are written.");
+        var outputOption = new Option<string>("--output")
+        {
+            Description = "Directory where the .txt report and the cleanup log are written.",
+            DefaultValueFactory = _ => Environment.CurrentDirectory
+        };
 
-        var quietOption = new Option<bool>(
-            "--quiet",
-            "Suppresses the interactive UI and writes a .txt report (for scripting).");
+        var quietOption = new Option<bool>("--quiet")
+        {
+            Description = "Suppresses the interactive UI and writes a .txt report (for scripting)."
+        };
 
-        AddOption(nameOption);
-        AddOption(outputOption);
-        AddOption(quietOption);
+        Options.Add(nameOption);
+        Options.Add(outputOption);
+        Options.Add(quietOption);
 
-        this.SetHandler(
-            (name, outputDir, quiet) => ExecuteScanAsync(name, outputDir, quiet),
-            nameOption, outputOption, quietOption);
+        SetAction((parseResult, cancellationToken) => ExecuteScanAsync(
+            parseResult.GetValue(nameOption),
+            parseResult.GetValue(outputOption) ?? Environment.CurrentDirectory,
+            parseResult.GetValue(quietOption),
+            cancellationToken));
     }
 
     /// <summary>Product version read from the entry assembly (single source of truth).</summary>
@@ -71,11 +80,70 @@ public class ScanCommand : Command
     /// not part of the standardised, all-techniques trace hunt. They remain reachable
     /// through their dedicated CLI commands.
     /// </summary>
-    private static readonly HashSet<string> ModulesRequiringTargets = new(StringComparer.OrdinalIgnoreCase)
+    private static IScanModule[] CreateHuntModules() =>
+    [
+        // Persistence
+        new PersistenceScanModule(),
+        new ServicesScanModule(),
+        new AsepScanModule(),
+        new ScheduledTasksScanModule(),
+        new TaskCacheScanModule(),
+        new WmiPersistenceScanModule(),
+
+        // Execution evidence
+        new ShimcacheScanModule(),
+        new PrefetchScanModule(),
+        new BamScanModule(),
+        new UserAssistScanModule(),
+        new MuiCacheScanModule(),
+
+        // User activity & system artifacts
+        new PowerShellHistoryScanModule(),
+        new RdpConnectionScanModule(),
+        new RecentDocsScanModule(),
+        new UsbDeviceScanModule(),
+        new NetworkArtifactsScanModule(),
+
+        // Installed software & on-disk leftovers (find_trash core)
+        new UninstallEntriesScanModule(),
+        new StartupApprovedScanModule(),
+        new FileSystemTraceScanModule()
+    ];
+
+    /// <summary>Total number of forensic modules shipped (hunt + per-target collectors).</summary>
+    internal static int TotalModuleCount => CreateHuntModules().Length + 3; // + Filesystem, Registry, EventLog
+
+    /// <summary>
+    /// Normalises the hunted name: trims surrounding whitespace/quotes and maps an empty
+    /// value to <c>null</c> (full triage). An empty filter would otherwise "match" every
+    /// finding, since every string contains the empty string.
+    /// </summary>
+    internal static string? NormalizeFilter(string? filterTerm)
     {
-        "FilesystemScanModule",
-        "RegistryScanModule",
-        "EventLogScanModule"
+        if (filterTerm is null) return null;
+        string trimmed = filterTerm.Trim().Trim('"', '\'').Trim();
+        return trimmed.Length == 0 ? null : trimmed;
+    }
+
+    /// <summary>Normalises a user-typed directory (trims whitespace and pasted quotes).</summary>
+    internal static string NormalizeDirectory(string? dir)
+    {
+        string trimmed = (dir ?? string.Empty).Trim().Trim('"').Trim();
+        return trimmed.Length == 0 ? Environment.CurrentDirectory : trimmed;
+    }
+
+    /// <summary>"PersistenceScanModule" → "Persistence".</summary>
+    internal static string DisplayName(string moduleName) =>
+        moduleName.EndsWith("ScanModule", StringComparison.Ordinal)
+            ? moduleName[..^"ScanModule".Length]
+            : moduleName;
+
+    /// <summary>Maps the overall module status to the documented process exit code.</summary>
+    internal static int ExitCodeFor(ScanStatus worstStatus) => worstStatus switch
+    {
+        ScanStatus.Success or ScanStatus.Skipped => ExitCodes.Success,
+        ScanStatus.PartialSuccess => ExitCodes.PartialSuccess,
+        _ => ExitCodes.Failure
     };
 
     /// <summary>
@@ -83,257 +151,286 @@ public class ScanCommand : Command
     /// In interactive mode it offers an opt-in, confirmed in-app removal of the leftovers
     /// and an optional .txt report; in quiet mode it just writes the .txt report.
     /// </summary>
-    /// <param name="filterTerm">Software name to hunt; when null, all findings are reported.</param>
+    /// <param name="filterTerm">Software name to hunt; when null/blank, a full triage runs.</param>
     /// <param name="outputDir">Where the optional .txt report and cleanup log are written.</param>
     /// <param name="quiet">Suppress the interactive UI (scripting mode).</param>
-    public static async Task<int> ExecuteScanAsync(string? filterTerm, string outputDir, bool quiet)
+    public static async Task<int> ExecuteScanAsync(
+        string? filterTerm,
+        string outputDir,
+        bool quiet,
+        CancellationToken cancellationToken = default)
     {
-        using var cts = new CancellationTokenSource();
-        ConsoleCancelEventHandler cancelHandler = (_, e) =>
-        {
-            // Cooperative cancellation — never kill the process mid-scan and leave
-            // a half-written report behind.
-            e.Cancel = true;
-            cts.Cancel();
-        };
-        Console.CancelKeyPress += cancelHandler;
+        var s = Loc.Current;
+        filterTerm = NormalizeFilter(filterTerm);
+        outputDir = NormalizeDirectory(outputDir);
 
-        var ct = cts.Token;
+        // Prompts cannot work without an interactive console (redirected stdin / CI):
+        // degrade to the scripting behaviour instead of crashing on the first prompt.
+        if (!quiet && !AnsiConsole.Profile.Capabilities.Interactive)
+        {
+            quiet = true;
+            Console.Error.WriteLine("[INFO] " + s.NonInteractiveFallback);
+        }
+
+        using var cancellation = new ConsoleCancellationScope(cancellationToken);
+        var ct = cancellation.Token;
 
         try
         {
-            IScanModule[] allModules =
-            [
-                // Per-target (excluded from the standardised hunt)
-                new FilesystemScanModule(),
-                new RegistryScanModule(),
-                new EventLogScanModule(),
-
-                // Persistence
-                new PersistenceScanModule(),
-                new ServicesScanModule(),
-                new AsepScanModule(),
-                new ScheduledTasksScanModule(),
-                new TaskCacheScanModule(),
-                new WmiPersistenceScanModule(),
-
-                // Execution evidence
-                new ShimcacheScanModule(),
-                new PrefetchScanModule(),
-                new BamScanModule(),
-                new UserAssistScanModule(),
-                new MuiCacheScanModule(),
-
-                // User activity & system artifacts
-                new PowerShellHistoryScanModule(),
-                new RdpConnectionScanModule(),
-                new RecentDocsScanModule(),
-                new UsbDeviceScanModule(),
-                new NetworkArtifactsScanModule(),
-
-                // Installed software & on-disk leftovers (find_trash core)
-                new UninstallEntriesScanModule(),
-                new StartupApprovedScanModule(),
-                new FileSystemTraceScanModule()
-            ];
-
-            // Standardised: always every self-sufficient technique. No manual selection.
-            IScanModule[] modules = allModules.Where(m => !ModulesRequiringTargets.Contains(m.Name)).ToArray();
+            IScanModule[] modules = CreateHuntModules();
 
             var startedAt = DateTimeOffset.UtcNow;
             var machineName = Environment.MachineName;
             var osVersion = Environment.OSVersion.VersionString;
 
             string sanitized = filterTerm is null ? "" : "-" + Regex.Replace(filterTerm.ToLowerInvariant(), "[^a-z0-9]", "");
+            if (sanitized == "-") sanitized = "-target"; // non-ASCII names still get a readable file name
             string stamp = startedAt.ToLocalTime().ToString("yyyyMMdd-HHmmss");
-            string txtFilePath = Path.Combine(outputDir, $"ghosttrace-report{sanitized}-{stamp}.txt");
+
             try
             {
+                outputDir = Path.GetFullPath(outputDir);
                 Directory.CreateDirectory(outputDir);
             }
             catch (Exception ex)
             {
-                Console.WriteLine("[ERROR] " + string.Format(Loc.Current.OutputDirErrorFmt, outputDir, ex.Message));
-                return 2;
+                string msg = string.Format(s.OutputDirErrorFmt, outputDir, ex.Message);
+                if (quiet) Console.Error.WriteLine("[ERROR] " + msg);
+                else AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandAlert}]✗ {Markup.Escape(msg)}[/]");
+                return ExitCodes.Failure;
             }
 
-        if (!quiet)
-        {
-            var s = Loc.Current;
-            string targetValue = filterTerm ?? s.FullTriage;
-            var panel = new Panel($@"  {s.LblHost,-7}: {machineName}
-  {s.LblOs,-7}: {osVersion}
-  {s.LblStart,-7}: {startedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss zz}
-  {s.LblTarget,-7}: {targetValue}
-  {s.LblOutput,-7}: {outputDir}")
+            string txtFilePath = Path.Combine(outputDir, $"ghosttrace-report{sanitized}-{stamp}.txt");
+
+            if (!quiet)
             {
-                Header = new PanelHeader($"  {string.Format(s.PanelHeaderHunter, AppVersion)}  "),
-                Border = BoxBorder.Double
+                RenderIntro(machineName, osVersion, startedAt, filterTerm, outputDir);
+            }
+
+            var context = new HuntScanContext(startedAt, filterTerm);
+            var moduleResults = quiet
+                ? await RunQuietAsync(modules, context, filterTerm, ct)
+                : await RunWithProgressAsync(modules, context, filterTerm, ct);
+
+            var finishedAt = DateTimeOffset.UtcNow;
+
+            var fullReport = new FullScanReport
+            {
+                ScanStartedAt = startedAt,
+                ScanFinishedAt = finishedAt,
+                MachineName = machineName,
+                OsVersion = osVersion,
+                FilterTerm = filterTerm,
+                TotalFindings = moduleResults.Sum(m => m.TotalFindings),
+                TotalMatches = moduleResults.Sum(m => m.TotalMatches),
+                ModuleResults = moduleResults.AsReadOnly()
             };
-            GhostTrace.CLI.Tui.WelcomeScreen.Show();
-            AnsiConsole.Write(panel);
-            AnsiConsole.WriteLine();
-        }
 
-        var moduleResults = new List<ModuleScanResult>();
-        int totalFindings = 0;
-        int totalMatches = 0;
-        int totalErrors = 0;
-        ScanStatus worstStatus = ScanStatus.Success;
+            // Canonical worst-status (Skipped never worsens) lives on the report.
+            var worstStatus = fullReport.WorstStatus;
 
-        var context = new HuntScanContext(startedAt, filterTerm);
-
-        if (quiet)
-        {
-            foreach (var module in modules)
+            if (quiet)
             {
-                var sw = Stopwatch.StartNew();
-                var result = await RunModuleSafelyAsync(module, context, ct);
-                sw.Stop();
-
-                var modResult = ProcessModuleResult(module.Name, result, sw.Elapsed, filterTerm);
-                moduleResults.Add(modResult);
-
-                totalFindings += modResult.TotalFindings;
-                totalMatches += modResult.TotalMatches;
-                totalErrors += modResult.Errors.Count;
-            }
-        }
-        else
-        {
-            await AnsiConsole.Progress()
-                .AutoClear(false)
-                .AutoRefresh(true)
-                .Columns(
-                    new TaskDescriptionColumn(),
-                    new ProgressBarColumn(),
-                    new PercentageColumn(),
-                    new SpinnerColumn()
-                )
-                .StartAsync(async ctx =>
+                // Non-interactive (scripting): always write the .txt record, no cleanup.
+                if (!TryWriteReport(fullReport, txtFilePath, quiet: true))
                 {
-                    foreach (var module in modules)
-                    {
-                        var task = ctx.AddTask($"[yellow]{module.Name.PadRight(25)}[/]", maxValue: 1);
-
-                        var sw = Stopwatch.StartNew();
-                        var result = await RunModuleSafelyAsync(module, context, ct);
-                        sw.Stop();
-
-                        task.Increment(1);
-                        task.StopTask();
-
-                        var modResult = ProcessModuleResult(module.Name, result, sw.Elapsed, filterTerm);
-                        moduleResults.Add(modResult);
-
-                        totalFindings += modResult.TotalFindings;
-                        totalMatches += modResult.TotalMatches;
-                        totalErrors += modResult.Errors.Count;
-
-                        string icon = result.Status switch
-                        {
-                            ScanStatus.Success => "[green][[\u2713]][/]",
-                            ScanStatus.PartialSuccess => "[yellow][[\u26A0]][/]",
-                            ScanStatus.Failure => "[red][[\u2717]][/]",
-                            ScanStatus.Skipped => "[grey][[\u2013]][/]",
-                            _ => "[grey][[?]][/]"
-                        };
-
-                        string matchCol = filterTerm != null ? $"{modResult.TotalMatches} {Loc.Current.LblTraces.ToLowerInvariant()}".PadRight(15) : "";
-                        string collectCol = $"{modResult.TotalFindings} {Loc.Current.RptFindings.ToLowerInvariant()}".PadRight(18);
-                        
-                        AnsiConsole.MarkupLine($"  {icon}  {module.Name.PadRight(25)} {collectCol} {matchCol} {sw.Elapsed.TotalSeconds:F1}s");
-                    }
-                });
-        }
-
-        var finishedAt = DateTimeOffset.UtcNow;
-        var duration = finishedAt - startedAt;
-
-        var fullReport = new FullScanReport
-        {
-            ScanStartedAt = startedAt,
-            ScanFinishedAt = finishedAt,
-            MachineName = machineName,
-            OsVersion = osVersion,
-            FilterTerm = filterTerm,
-            TotalFindings = totalFindings,
-            TotalMatches = totalMatches,
-            ModuleResults = moduleResults.AsReadOnly()
-        };
-
-        // Canonical worst-status (Skipped never worsens) lives on the report.
-        worstStatus = fullReport.WorstStatus;
-
-        if (quiet)
-        {
-            // Non-interactive (scripting): always write the .txt record, no cleanup.
-            if (!TryWriteReport(fullReport, txtFilePath, quiet: true))
-            {
-                return 2;
+                    return ExitCodes.Failure;
+                }
+                Console.WriteLine(txtFilePath);
+                return ExitCodeFor(worstStatus);
             }
-        }
-        else
-        {
+
+            // From here on only prompts are on screen: Ctrl+C may end the session normally.
+            cancellation.Protect = false;
+
             if (filterTerm != null)
             {
-                RenderMatchesTable(moduleResults, filterTerm, totalMatches);
+                RenderMatchesTable(moduleResults, filterTerm, fullReport.TotalMatches);
             }
 
-            RenderSummary(modules.Length, duration, filterTerm, totalMatches, worstStatus);
+            RenderSummary(fullReport, modules.Length);
 
             // Interactive, opt-in, confirmed & logged removal — the find_trash payoff.
-            if (filterTerm != null)
+            // (Only meaningful when the hunt actually found traces of the target.)
+            if (filterTerm != null && fullReport.TotalMatches > 0)
             {
-                RunInteractiveCleanup(moduleResults, outputDir, stamp, filterTerm);
+                RunInteractiveCleanup(moduleResults, outputDir, stamp, filterTerm, cancellation);
             }
 
-            // Report export is optional now (the table + cleanup are the main experience).
+            AnsiConsole.WriteLine();
             bool exportReport = AnsiConsole.Prompt(
-                new ConfirmationPrompt($"[bold]{Loc.Current.PromptExportReport}[/]") { DefaultValue = false });
+                Confirm($"[bold]{Markup.Escape(s.PromptExportReport)}[/]", defaultValue: false));
             if (exportReport && TryWriteReport(fullReport, txtFilePath, quiet: false))
             {
-                AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Loc.Current.LblReport}:[/] {txtFilePath}");
+                AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandOk}]✓[/] [{WelcomeScreen.BrandDim}]{Markup.Escape(s.LblReport)}:[/] {Markup.Escape(txtFilePath)}");
             }
-        }
 
-            return worstStatus switch
-            {
-                ScanStatus.Success => 0,
-                ScanStatus.Skipped => 0,
-                ScanStatus.PartialSuccess => 1,
-                _ => 2
-            };
+            return ExitCodeFor(worstStatus);
         }
         catch (OperationCanceledException)
         {
-            if (!quiet) AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(Loc.Current.ScanCancelled)}[/]");
-            return 130;
+            if (quiet) Console.Error.WriteLine("[INFO] " + s.ScanCancelled);
+            else
+            {
+                AnsiConsole.WriteLine();
+                AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(s.ScanCancelled)}[/]");
+            }
+            return ExitCodes.Cancelled;
         }
-        finally
+    }
+
+    /// <summary>A yes/no prompt whose keys follow the UI language (e.g. s/n in Portuguese).</summary>
+    internal static ConfirmationPrompt Confirm(string markup, bool defaultValue)
+    {
+        var s = Loc.Current;
+        return new ConfirmationPrompt(markup)
         {
-            Console.CancelKeyPress -= cancelHandler;
+            DefaultValue = defaultValue,
+            Yes = char.ToLowerInvariant(s.AffirmativeKey[0]),
+            No = char.ToLowerInvariant(s.NegativeKey[0]),
+            InvalidChoiceMessage = $"[{WelcomeScreen.BrandAlert}]{Markup.Escape(s.InvalidChoice)}[/]",
+        };
+    }
+
+    private static void RenderIntro(string machineName, string osVersion, DateTimeOffset startedAt, string? filterTerm, string outputDir)
+    {
+        var s = Loc.Current;
+        WelcomeScreen.Show();
+
+        // Every value here is machine/user supplied (host names, paths, the hunted name)
+        // and may contain '[' or ']': it must be escaped before reaching Spectre markup.
+        var grid = new Grid()
+            .AddColumn(new GridColumn().NoWrap().PadRight(2))
+            .AddColumn();
+
+        void Row(string label, string value, string style = "white") =>
+            grid.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(label)}[/]", $"[{style}]{Markup.Escape(value)}[/]");
+
+        Row(s.LblTarget, filterTerm ?? s.FullTriage, filterTerm is null ? WelcomeScreen.BrandMuted : $"bold {WelcomeScreen.BrandAccent}");
+        Row(s.LblHost, machineName);
+        Row(s.LblOs, osVersion);
+        Row(s.LblStart, startedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"));
+        Row(s.LblOutput, outputDir);
+
+        AnsiConsole.Write(new Panel(grid)
+        {
+            Header = new PanelHeader($" [bold {WelcomeScreen.BrandAccent}]{Markup.Escape(string.Format(s.PanelHeaderHunter, AppVersion))}[/] "),
+            Border = BoxBorder.Rounded,
+            BorderStyle = Style.Parse(WelcomeScreen.BrandAccent),
+            Padding = new Padding(2, 0, 2, 0),
+        }.Expand());
+        AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.CtrlCHint)}[/]");
+        AnsiConsole.WriteLine();
+    }
+
+    private static async Task<List<ModuleScanResult>> RunQuietAsync(
+        IScanModule[] modules, IScanContext context, string? filterTerm, CancellationToken ct)
+    {
+        var results = new List<ModuleScanResult>(modules.Length);
+        foreach (var module in modules)
+        {
+            ct.ThrowIfCancellationRequested();
+            var sw = Stopwatch.StartNew();
+            var result = await RunModuleSafelyAsync(module, context, ct);
+            sw.Stop();
+            results.Add(ProcessModuleResult(module.Name, result, sw.Elapsed, filterTerm));
         }
+        return results;
+    }
+
+    private static async Task<List<ModuleScanResult>> RunWithProgressAsync(
+        IScanModule[] modules, IScanContext context, string? filterTerm, CancellationToken ct)
+    {
+        var s = Loc.Current;
+        var results = new List<ModuleScanResult>(modules.Length);
+        int nameWidth = modules.Max(m => DisplayName(m.Name).Length) + 2;
+
+        await AnsiConsole.Progress()
+            .AutoClear(true)          // the per-module result lines stay; the bar goes away
+            .HideCompleted(true)
+            .Columns(
+                new SpinnerColumn(),
+                new TaskDescriptionColumn { Alignment = Justify.Left },
+                new ProgressBarColumn { CompletedStyle = Style.Parse(WelcomeScreen.BrandAccent) },
+                new PercentageColumn(),
+                new ElapsedTimeColumn())
+            .StartAsync(async ctx =>
+            {
+                string Describe(int index) =>
+                    $"[{WelcomeScreen.BrandMuted}]{Markup.Escape(string.Format(s.ScanningFmt, index + 1, modules.Length, DisplayName(modules[index].Name)))}[/]";
+
+                var task = ctx.AddTask(Describe(0), maxValue: modules.Length);
+
+                for (int i = 0; i < modules.Length; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var module = modules[i];
+                    task.Description = Describe(i);
+
+                    var sw = Stopwatch.StartNew();
+                    var result = await RunModuleSafelyAsync(module, context, ct);
+                    sw.Stop();
+
+                    var modResult = ProcessModuleResult(module.Name, result, sw.Elapsed, filterTerm);
+                    results.Add(modResult);
+                    task.Increment(1);
+
+                    AnsiConsole.MarkupLine(FormatModuleLine(modResult, filterTerm != null, nameWidth));
+                }
+            });
+
+        return results;
+    }
+
+    private static string FormatModuleLine(ModuleScanResult m, bool hunting, int nameWidth)
+    {
+        var s = Loc.Current;
+        string icon = m.Status switch
+        {
+            ScanStatus.Success => $"[{WelcomeScreen.BrandOk}]✓[/]",
+            ScanStatus.PartialSuccess => $"[{WelcomeScreen.BrandWarn}]⚠[/]",
+            ScanStatus.Failure => $"[{WelcomeScreen.BrandAlert}]✗[/]",
+            _ => $"[{WelcomeScreen.BrandDim}]–[/]"
+        };
+
+        string name = Markup.Escape(DisplayName(m.ModuleName).PadRight(nameWidth));
+        string collected = $"[{WelcomeScreen.BrandDim}]{m.TotalFindings,6} {Markup.Escape(s.RptFindings.ToLowerInvariant())}[/]";
+        string traces = hunting
+            ? (m.TotalMatches > 0
+                ? $"  [bold {WelcomeScreen.BrandAccent}]{m.TotalMatches,4} {Markup.Escape(s.LblTraces.ToLowerInvariant())}[/]"
+                : $"  [{WelcomeScreen.BrandDim}]{"·",4} {new string(' ', s.LblTraces.Length)}[/]")
+            : string.Empty;
+        string errors = m.Errors.Count > 0
+            ? $"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(string.Format(s.ErrorsCountFmt, m.Errors.Count))}[/]"
+            : string.Empty;
+        string time = $"  [{WelcomeScreen.BrandDim}]{m.ModuleDuration.TotalSeconds,5:F1}s[/]";
+
+        return $"  {icon}  {name}{collected}{traces}{time}{errors}";
     }
 
     /// <summary>
     /// Executes a module, converting any unhandled exception into a Failure result so a
-    /// single faulty module can never abort the whole hunt. Cancellation still propagates.
+    /// single faulty module can never abort the whole hunt. Cancellation still propagates —
+    /// including when a module swallowed it internally and returned normally.
     /// </summary>
-    private static async Task<IScanResult> RunModuleSafelyAsync(IScanModule module, IScanContext context, CancellationToken ct)
+    internal static async Task<IScanResult> RunModuleSafelyAsync(IScanModule module, IScanContext context, CancellationToken ct)
     {
+        IScanResult result;
         try
         {
-            return await module.RunAsync(context, ct).ConfigureAwait(false);
+            result = await module.RunAsync(context, ct).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception ex)
         {
-            return new FaultedScanResult(module.Name, $"Module crashed: {ex.GetType().Name}: {ex.Message}");
+            result = new FaultedScanResult(module.Name, $"Module crashed: {ex.GetType().Name}: {ex.Message}");
         }
+
+        ct.ThrowIfCancellationRequested();
+        return result;
     }
 
     /// <summary>Minimal Failure result used when a module throws unexpectedly.</summary>
@@ -360,21 +457,22 @@ public class ScanCommand : Command
     private static void RenderMatchesTable(IReadOnlyList<ModuleScanResult> moduleResults, string filterTerm, int totalMatches)
     {
         var s = Loc.Current;
+        AnsiConsole.WriteLine();
         if (totalMatches == 0)
         {
-            AnsiConsole.WriteLine();
-            AnsiConsole.MarkupLine($"  [grey]{Markup.Escape(string.Format(s.NoTracesFoundFmt, filterTerm))}[/]");
+            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandMuted}]{Markup.Escape(string.Format(s.NoTracesFoundFmt, filterTerm))}[/]");
             return;
         }
 
         var table = new Table()
             .Border(TableBorder.Rounded)
             .BorderColor(Color.Grey39)
+            .Expand()
             .Title($"[bold {WelcomeScreen.BrandAccent}]{Markup.Escape(string.Format(s.MatchesTitleFmt, filterTerm))}[/]")
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{s.ColTechnique}[/]"))
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{s.ColCategory}[/]"))
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{s.ColArtifact}[/]"))
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{s.ColWhen}[/]"));
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColTechnique)}[/]").NoWrap())
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColCategory)}[/]").NoWrap())
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColArtifact)}[/]"))
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColWhen)}[/]").NoWrap());
 
         const int maxRows = 60; // keep the console readable; the .txt has the full set
         int shown = 0;
@@ -384,54 +482,81 @@ public class ScanCommand : Command
             foreach (var f in m.MatchedFindings)
             {
                 if (shown >= maxRows) break;
-                string module = m.ModuleName.Replace("ScanModule", "");
                 string when = f.TimestampUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-";
-                string artifact = f.Description.Length > 70 ? f.Description[..69] + "…" : f.Description;
+                string artifact = f.Description.Length > 90 ? f.Description[..89] + "…" : f.Description;
+                bool suspicious = f.RawValue?.Contains("SUSPICIOUS", StringComparison.Ordinal) == true;
 
                 table.AddRow(
-                    Markup.Escape(module),
-                    Markup.Escape(f.Category),
-                    Markup.Escape(artifact),
-                    $"[grey]{when}[/]");
+                    Markup.Escape(DisplayName(m.ModuleName)),
+                    $"[{WelcomeScreen.BrandMuted}]{Markup.Escape(f.Category)}[/]",
+                    suspicious
+                        ? $"[{WelcomeScreen.BrandWarn}]⚑ {Markup.Escape(artifact)}[/]"
+                        : Markup.Escape(artifact),
+                    $"[{WelcomeScreen.BrandDim}]{when}[/]");
                 shown++;
             }
             if (shown >= maxRows) break;
         }
 
-        AnsiConsole.WriteLine();
         AnsiConsole.Write(table);
         if (totalMatches > shown)
         {
-            AnsiConsole.MarkupLine($"  [grey]{Markup.Escape(string.Format(s.MoreTracesFmt, totalMatches - shown))}[/]");
+            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(string.Format(s.MoreTracesFmt, totalMatches - shown))}[/]");
         }
     }
 
-    private static void RenderSummary(int techniques, TimeSpan duration, string? filterTerm, int totalMatches, ScanStatus worstStatus)
+    private static void RenderSummary(FullScanReport report, int techniques)
     {
+        var s = Loc.Current;
+        var worstStatus = report.WorstStatus;
         string color = worstStatus switch
         {
-            ScanStatus.Success => "green",
-            ScanStatus.PartialSuccess => "yellow",
-            ScanStatus.Failure => "red",
-            _ => "grey"
+            ScanStatus.Success => WelcomeScreen.BrandOk,
+            ScanStatus.PartialSuccess => WelcomeScreen.BrandWarn,
+            ScanStatus.Failure => WelcomeScreen.BrandAlert,
+            _ => WelcomeScreen.BrandDim
         };
 
-        var s = Loc.Current;
-        var summary = new Grid().AddColumn(new GridColumn().PadRight(2)).AddColumn();
-        summary.AddRow($"[grey]{s.LblTechniques}[/]", $"{techniques}  ·  {duration.TotalSeconds:F1}s");
-        if (filterTerm != null)
-            summary.AddRow($"[grey]{s.LblTraces}[/]", totalMatches > 0
-                ? string.Format(s.TracesOfFmt, $"[bold {WelcomeScreen.BrandAccent}]{totalMatches}[/]", $"[white]{Markup.Escape(filterTerm)}[/]")
-                : $"[grey]{Markup.Escape(string.Format(s.NoTracesOfFmt, filterTerm))}[/]");
-        summary.AddRow($"[grey]{s.LblStatus}[/]", $"[{color}]{worstStatus.ToString().ToUpper()}[/]");
+        int errors = report.ModuleResults.Sum(m => m.Errors.Count);
+
+        var summary = new Grid().AddColumn(new GridColumn().NoWrap().PadRight(2)).AddColumn();
+        summary.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblTechniques)}[/]",
+            $"{techniques}  [{WelcomeScreen.BrandDim}]·[/]  {report.Duration.TotalSeconds:F1}s");
+        summary.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.RptFindings)}[/]", $"{report.TotalFindings}");
+        if (report.FilterTerm != null)
+        {
+            summary.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblTraces)}[/]", report.TotalMatches > 0
+                ? string.Format(Markup.Escape(s.TracesOfFmt), $"[bold {WelcomeScreen.BrandAccent}]{report.TotalMatches}[/]", $"[white]{Markup.Escape(report.FilterTerm)}[/]")
+                : $"[{WelcomeScreen.BrandMuted}]{Markup.Escape(string.Format(s.NoTracesOfFmt, report.FilterTerm))}[/]");
+        }
+        summary.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblStatus)}[/]",
+            $"[bold {color}]{LocalizedStatus(worstStatus)}[/]" +
+            (errors > 0 ? $"  [{WelcomeScreen.BrandDim}]({Markup.Escape(string.Format(s.ErrorsCountFmt, errors))})[/]" : string.Empty));
 
         AnsiConsole.WriteLine();
         AnsiConsole.Write(new Panel(summary)
         {
-            Header = new PanelHeader($" [bold {WelcomeScreen.BrandAccent}]{s.SummaryHeader}[/] "),
+            Header = new PanelHeader($" [bold {WelcomeScreen.BrandAccent}]{Markup.Escape(s.SummaryHeader)}[/] "),
             Border = BoxBorder.Rounded,
             BorderStyle = Style.Parse(WelcomeScreen.BrandAccent),
             Padding = new Padding(2, 1, 2, 1),
+        });
+
+        if (worstStatus is ScanStatus.PartialSuccess or ScanStatus.Failure)
+        {
+            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.PartialHint)}[/]");
+        }
+    }
+
+    private static string LocalizedStatus(ScanStatus status)
+    {
+        var s = Loc.Current;
+        return Markup.Escape(status switch
+        {
+            ScanStatus.Success => s.StatusSuccess,
+            ScanStatus.PartialSuccess => s.StatusPartial,
+            ScanStatus.Failure => s.StatusFailure,
+            _ => s.StatusSkipped
         });
     }
 
@@ -444,7 +569,9 @@ public class ScanCommand : Command
         }
         catch (Exception ex)
         {
-            if (!quiet) AnsiConsole.MarkupLine($"[yellow]{Markup.Escape(string.Format(Loc.Current.ReportWriteWarnFmt, ex.Message))}[/]");
+            string msg = string.Format(Loc.Current.ReportWriteWarnFmt, ex.Message);
+            if (quiet) Console.Error.WriteLine("[ERROR] " + msg);
+            else AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(msg)}[/]");
             return false;
         }
     }
@@ -453,7 +580,12 @@ public class ScanCommand : Command
     /// Interactive, opt-in, confirmed in-app removal of the leftover traces, with a
     /// written action log. Replaces the old generated cleanup .ps1.
     /// </summary>
-    private static void RunInteractiveCleanup(IReadOnlyList<ModuleScanResult> moduleResults, string outputDir, string stamp, string filterTerm)
+    private static void RunInteractiveCleanup(
+        IReadOnlyList<ModuleScanResult> moduleResults,
+        string outputDir,
+        string stamp,
+        string filterTerm,
+        ConsoleCancellationScope cancellation)
     {
         var s = Loc.Current;
         var removable = TraceCleaner.Collect(moduleResults, filterTerm);
@@ -466,22 +598,22 @@ public class ScanCommand : Command
         }
 
         bool wantRemove = AnsiConsole.Prompt(
-            new ConfirmationPrompt($"[bold]{Markup.Escape(string.Format(s.PromptRemoveFmt, filterTerm))}[/] [{WelcomeScreen.BrandDim}]{Markup.Escape(string.Format(s.RemovableCountFmt, removable.Count))}[/]")
-            { DefaultValue = false });
+            Confirm($"[bold]{Markup.Escape(string.Format(s.PromptRemoveFmt, filterTerm))}[/] [{WelcomeScreen.BrandDim}]{Markup.Escape(string.Format(s.RemovableCountFmt, removable.Count))}[/]",
+                defaultValue: false));
         if (!wantRemove) return;
 
         var prompt = new MultiSelectionPrompt<TraceCleaner.RemovableTrace>()
-            .Title($"  [bold]{s.SelectToRemove}[/] [{WelcomeScreen.BrandDim}]({s.SelectHint})[/]")
+            .Title($"  [bold]{Markup.Escape(s.SelectToRemove)}[/] [{WelcomeScreen.BrandDim}]({Markup.Escape(s.SelectHint)})[/]")
             .NotRequired()
-            .PageSize(20)
+            .PageSize(15)
             .HighlightStyle(Style.Parse($"black on {WelcomeScreen.BrandAccent}"))
-            .MoreChoicesText($"  [{WelcomeScreen.BrandDim}]{s.MoreChoices}[/]")
-            .InstructionsText($"  [{WelcomeScreen.BrandDim}]{s.MultiSelectInstr}[/]")
+            .MoreChoicesText($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.MoreChoices)}[/]")
+            .InstructionsText($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.MultiSelectInstr)}[/]")
             .UseConverter(t =>
             {
                 string kindColor = t.IsRegistry ? WelcomeScreen.BrandWarn : WelcomeScreen.BrandAccent;
                 string kind = LocalizedKind(t, s);
-                return $"[{kindColor}]{kind,-8}[/] {Markup.Escape(t.Display)}";
+                return $"[{kindColor}]{Markup.Escape(kind.PadRight(9))}[/] {Markup.Escape(t.Display)}";
             });
 
         foreach (var t in removable) prompt.AddChoice(t); // nothing pre-selected (destructive)
@@ -493,12 +625,18 @@ public class ScanCommand : Command
             return;
         }
 
+        // Recap exactly what will be deleted before asking for the typed confirmation.
         AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandAlert}]{Markup.Escape(s.Warning)}[/] {Markup.Escape(string.Format(s.WarnDeleteFmt, selected.Count))}");
+        foreach (var t in selected)
+        {
+            AnsiConsole.MarkupLine($"    [{WelcomeScreen.BrandAlert}]−[/] [{WelcomeScreen.BrandDim}]{Markup.Escape(LocalizedKind(t, s).PadRight(9))}[/] {Markup.Escape(t.Display)}");
+        }
+        AnsiConsole.WriteLine();
+        AnsiConsole.MarkupLine($"  [bold {WelcomeScreen.BrandAlert}]{Markup.Escape(s.Warning)}[/] {Markup.Escape(string.Format(s.WarnDeleteFmt, selected.Count))}");
         string confirm = AnsiConsole.Prompt(
             new TextPrompt<string>($"  {Markup.Escape(string.Format(s.TypeToConfirmFmt, s.ConfirmWord))}")
-                .AllowEmpty().DefaultValue(string.Empty));
-        if (!confirm.Trim().Equals(s.ConfirmWord, StringComparison.OrdinalIgnoreCase))
+                .AllowEmpty());
+        if (!IsConfirmation(confirm, s.ConfirmWord))
         {
             AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.Cancelled)}[/]");
             return;
@@ -507,21 +645,31 @@ public class ScanCommand : Command
         int removed = 0, skipped = 0, errored = 0;
         var log = new List<string>();
         AnsiConsole.WriteLine();
-        foreach (var t in selected)
-        {
-            var outcome = TraceCleaner.Remove(t);
-            (string tag, string color) = outcome.Status switch
-            {
-                TraceCleaner.CleanupStatus.Removed => (s.TagRemoved, "green"),
-                TraceCleaner.CleanupStatus.Skipped => (s.TagSkipped, "grey"),
-                _ => (s.TagError, "red")
-            };
-            if (outcome.Status == TraceCleaner.CleanupStatus.Removed) removed++;
-            else if (outcome.Status == TraceCleaner.CleanupStatus.Skipped) skipped++;
-            else errored++;
 
-            AnsiConsole.MarkupLine($"  [{color}][[{Markup.Escape(tag)}]][/] {Markup.Escape(outcome.Message)}");
-            log.Add($"[{tag}] {outcome.Message}");
+        // Deletions must never be interrupted half-way: Ctrl+C is ignored until they end.
+        cancellation.Protect = true;
+        try
+        {
+            foreach (var t in selected)
+            {
+                var outcome = TraceCleaner.Remove(t);
+                (string tag, string color) = outcome.Status switch
+                {
+                    TraceCleaner.CleanupStatus.Removed => (s.TagRemoved, WelcomeScreen.BrandOk),
+                    TraceCleaner.CleanupStatus.Skipped => (s.TagSkipped, WelcomeScreen.BrandDim),
+                    _ => (s.TagError, WelcomeScreen.BrandAlert)
+                };
+                if (outcome.Status == TraceCleaner.CleanupStatus.Removed) removed++;
+                else if (outcome.Status == TraceCleaner.CleanupStatus.Skipped) skipped++;
+                else errored++;
+
+                AnsiConsole.MarkupLine($"  [{color}][[{Markup.Escape(tag)}]][/] {Markup.Escape(outcome.Message)}");
+                log.Add($"[{tag}] {outcome.Message}");
+            }
+        }
+        finally
+        {
+            cancellation.Protect = false;
         }
 
         // Always record what was actually done — accountability for a destructive action.
@@ -532,7 +680,8 @@ public class ScanCommand : Command
             var header = new[]
             {
                 s.LogTitle,
-                $"{s.LogGenerated} : {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zz}",
+                $"{s.LogGenerated} : {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}",
+                $"{s.LogHost} : {Environment.MachineName}",
                 $"{s.LogTarget} : {filterTerm}",
                 string.Format(s.LogCounts, removed, skipped, errored),
                 new string('=', 60),
@@ -541,13 +690,27 @@ public class ScanCommand : Command
         }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"  [yellow]{Markup.Escape(string.Format(s.ReportWriteWarnFmt, ex.Message))}[/]");
+            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(string.Format(s.ReportWriteWarnFmt, ex.Message))}[/]");
             logPath = string.Empty;
         }
 
+        AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine($"  [white]{Markup.Escape(string.Format(s.CleanupSummaryFmt, removed, skipped, errored))}[/]");
         if (!string.IsNullOrEmpty(logPath))
-            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{s.LblLog}:[/] {logPath}");
+            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.LblLog)}:[/] {Markup.Escape(logPath)}");
+    }
+
+    /// <summary>
+    /// Typed confirmation check. Accepts the localized word with or without diacritics
+    /// (e.g. "SÍ" or "SI") so a keyboard without accents can still confirm.
+    /// </summary>
+    internal static bool IsConfirmation(string? typed, string confirmWord)
+    {
+        if (string.IsNullOrWhiteSpace(typed)) return false;
+        static string Fold(string v) => new string(v.Trim().Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+            .ToArray()).ToUpperInvariant();
+        return Fold(typed) == Fold(confirmWord);
     }
 
     private static string LocalizedKind(TraceCleaner.RemovableTrace t, LocaleStrings s)
@@ -556,7 +719,7 @@ public class ScanCommand : Command
         return t.IsDirectory ? s.KindFolder : s.KindFile;
     }
 
-    private static ModuleScanResult ProcessModuleResult(string moduleName, IScanResult result, TimeSpan duration, string? filterTerm)
+    internal static ModuleScanResult ProcessModuleResult(string moduleName, IScanResult result, TimeSpan duration, string? filterTerm)
     {
         var unmatched = new List<ScanFinding>();
         var matched = new List<ScanFinding>();
@@ -586,8 +749,9 @@ public class ScanCommand : Command
         };
     }
 
-    private static bool IsMatch(ScanFinding f, string filter)
+    internal static bool IsMatch(ScanFinding f, string filter)
     {
+        if (string.IsNullOrEmpty(filter)) return false;
         return (!string.IsNullOrEmpty(f.Description) && f.Description.Contains(filter, StringComparison.OrdinalIgnoreCase)) ||
                (!string.IsNullOrEmpty(f.Source) && f.Source.Contains(filter, StringComparison.OrdinalIgnoreCase)) ||
                (!string.IsNullOrEmpty(f.RawValue) && f.RawValue.Contains(filter, StringComparison.OrdinalIgnoreCase));

@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Runtime.Versioning;
 using GhostTrace.Modules.EventLogs;
 using GhostTrace.CLI.Runtime;
@@ -16,32 +15,35 @@ public sealed class ScanEvtJsonCommand : Command
     public ScanEvtJsonCommand()
         : base("scan-evt-json", "Runs a Windows Event Log scan and outputs a JSON report.")
     {
-        var logArgument = new Argument<string>(
-            name: "logName",
-            description: "The name of the event log to scan (e.g., Application, System).");
-
-        var maxEntriesArgument = new Argument<int>(
-            name: "maxEntries",
-            description: "The maximum number of recent entries to collect.");
-
-        var outputArgument = new Argument<FileInfo>(
-            name: "outputPath",
-            description: "The path to the output JSON file.");
-
-        AddArgument(logArgument);
-        AddArgument(maxEntriesArgument);
-        AddArgument(outputArgument);
-
-        this.SetHandler(async (InvocationContext context) =>
+        var logArgument = new Argument<string>("logName")
         {
-            var logName = context.ParseResult.GetValueForArgument(logArgument)!;
-            var maxEntries = context.ParseResult.GetValueForArgument(maxEntriesArgument);
-            var outputInfo = context.ParseResult.GetValueForArgument(outputArgument)!;
-            context.ExitCode = await ExecuteAsync(logName, maxEntries, outputInfo);
+            Description = "The name of the event log to scan (e.g., Application, System)."
+        };
+
+        var maxEntriesArgument = new Argument<int>("maxEntries")
+        {
+            Description = "The maximum number of recent entries to collect."
+        };
+
+        var outputArgument = new Argument<FileInfo>("outputPath")
+        {
+            Description = "The path to the output JSON file."
+        };
+
+        Arguments.Add(logArgument);
+        Arguments.Add(maxEntriesArgument);
+        Arguments.Add(outputArgument);
+
+        SetAction(async (parseResult, cancellationToken) =>
+        {
+            var logName = parseResult.GetRequiredValue(logArgument);
+            var maxEntries = parseResult.GetValue(maxEntriesArgument);
+            var outputInfo = parseResult.GetRequiredValue(outputArgument);
+            return await ExecuteAsync(logName, maxEntries, outputInfo, cancellationToken);
         });
     }
 
-    private async Task<int> ExecuteAsync(string logName, int maxEntries, FileInfo outputInfo)
+    private static async Task<int> ExecuteAsync(string logName, int maxEntries, FileInfo outputInfo, CancellationToken cancellationToken)
     {
         if (!string.Equals(logName, "Application", StringComparison.OrdinalIgnoreCase) && 
             !string.Equals(logName, "System", StringComparison.OrdinalIgnoreCase))
@@ -61,13 +63,13 @@ public sealed class ScanEvtJsonCommand : Command
         Console.WriteLine($"[INFO] Max Entries: {maxEntries}");
         Console.WriteLine($"[INFO] Output File: {outputInfo.FullName}");
 
-        bool ok = await SingleModuleJsonRunner.RunAsync(
+        return await SingleModuleJsonRunner.RunAsync(
             new EventLogScanModule(), "Event Log Scan Report", outputInfo,
             options: new Dictionary<string, string>
             {
                 ["logName"] = logName,
                 ["maxEntries"] = maxEntries.ToString()
-            });
-        return ok ? 0 : 1;
+            },
+            cancellationToken: cancellationToken);
     }
 }

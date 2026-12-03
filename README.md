@@ -20,7 +20,7 @@ Uninstalling an application does not always remove its operational footprint. St
 
 GhostTrace turns that broad question into a focused, local investigation:
 
-- **One focused hunt** across <!-- CONFIRME: número real de módulos, deve bater com as tabelas abaixo --> NN forensic modules.
+- **One focused hunt** across 19 forensic modules, plus 3 directed collectors (22 in total).
 - **Evidence by source**, with findings, errors, and metadata kept per module.
 - **Offline by design**, with no telemetry, uploads, or cloud dependency.
 - **Audit-ready output**, including TXT records, JSON outputs for directed collectors, and cleanup logs.
@@ -44,8 +44,6 @@ Get-FileHash .\GhostTrace-1.5.0-x64.msi -Algorithm SHA256
 ```
 
 Compare the result against `SHA256SUMS.txt` published with each release.
-
-<!-- CONFIRME: publique o SHA256SUMS.txt junto de cada release, senão remova o bloco acima -->
 
 The installer is not code-signed yet, so SmartScreen and some EDR products will flag it on first run. Verify the hash rather than dismissing the warning.
 
@@ -121,14 +119,17 @@ GhostTrace.CLI --lang pt-BR
 
 ### Exit codes
 
-<!-- CONFIRME: ajuste para os códigos reais implementados -->
+`scan`:
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Scan completed and any requested report was written |
-| `1` | Invalid arguments or unsupported environment |
-| `2` | Report write failure |
-| `3` | Cancelled by the operator |
+| `0` | Every module completed (or was skipped) and the requested report was written |
+| `1` | Partial success: at least one module could not read every source. Check its errors in the report |
+| `2` | A module failed, or the output directory / report could not be written |
+| `3` | Not running as Administrator |
+| `130` | Cancelled by the operator (`Ctrl+C`) |
+
+The `scan-*-json` collectors return `0` when the JSON report was written, `1` on invalid arguments or a write failure, and `130` when cancelled. Invalid command-line syntax also returns `1`.
 
 ## From collection to review
 
@@ -180,7 +181,21 @@ GhostTrace.CLI --lang pt-BR
 | `UsbDeviceScanModule` | USBSTOR history |
 | `NetworkArtifactsScanModule` | Hosts file and known network profiles |
 
-<!-- CONFIRME: complete com os módulos restantes de "Installed software and leftovers" para fechar a contagem declarada no topo -->
+**Installed software and leftovers**
+
+| Module | Source |
+| --- | --- |
+| `UninstallEntriesScanModule` | Installed programs (HKLM, WOW64 and HKCU `Uninstall` keys) |
+| `StartupApprovedScanModule` | Startup items enabled/disabled by the user, with the disable date |
+| `FileSystemTraceScanModule` | Files and folders named after the target in Program Files, ProgramData and every profile's AppData |
+
+**Directed collectors** (not part of `scan`; run through `scan-fs-json`, `scan-reg-json`, `scan-evt-json`)
+
+| Module | Source |
+| --- | --- |
+| `FilesystemScanModule` | File metadata in one directory |
+| `RegistryScanModule` | Values under one Registry key |
+| `EventLogScanModule` | Recent Application / System events |
 
 </details>
 
@@ -192,9 +207,10 @@ GhostTrace is a **read-only collector by default**. Its cleanup workflow targets
 - Cleanup starts with no preselected item and requires explicit selection plus typed confirmation.
 - Execution caches and activity histories are never cleanup candidates.
 - A directory is removable only when it is directly under a trusted root, exactly matches the target name, and is not a junction or symlink.
+- Shared Windows folders (`Microsoft`, `Common Files`, `Temp`, `Packages`, `WindowsApps`, …) are never removable, even when they exactly match the hunted name.
 - Partial name matches become `FilesystemTraceHint`: reportable, never removable.
 - JSON reports are written atomically, preserving an existing report until a replacement completes.
-- `Ctrl+C` cooperatively cancels scheduled-task correlation and Prefetch file reading.
+- `Ctrl+C` cooperatively cancels every scan. A cleanup already in progress is never interrupted half-way, and its log is always written.
 
 > A finding is evidence, not a verdict. Interpret it with the host timeline, your environment, and your incident-response process.
 
@@ -238,7 +254,6 @@ Reports and cleanup logs written to your output directory are not removed by the
 
 - [Scheduled Tasks Correlation Playbook](docs/playbooks/scheduled-tasks-correlation.md)
 - [Product roadmap](docs/roadmap.md)
-- [UX and architecture decisions](docs/design/ux-architecture-decisions.md)
 - [Test project guide](tests/README.md)
 - [README in Portuguese (Brazil)](docs/README_PT_BR.md)
 

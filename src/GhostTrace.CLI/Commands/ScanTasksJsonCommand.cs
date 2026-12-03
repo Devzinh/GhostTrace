@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Runtime.Versioning;
 using GhostTrace.Modules.ScheduledTasks;
 using GhostTrace.CLI.Runtime;
@@ -15,27 +14,28 @@ public sealed class ScanTasksJsonCommand : Command
     public ScanTasksJsonCommand()
         : base("scan-tasks-json", "Runs a Windows Scheduled Tasks scan and outputs a JSON report.")
     {
-        var outputArgument = new Argument<FileInfo>(
-            name: "outputPath",
-            description: "The path to the output JSON file.");
-
-        AddArgument(outputArgument);
-
-        this.SetHandler(async (InvocationContext context) =>
+        var outputArgument = new Argument<FileInfo>("outputPath")
         {
-            var outputInfo = context.ParseResult.GetValueForArgument(outputArgument)!;
-            context.ExitCode = await ExecuteAsync(outputInfo);
+            Description = "The path to the output JSON file."
+        };
+
+        Arguments.Add(outputArgument);
+
+        SetAction(async (parseResult, cancellationToken) =>
+        {
+            var outputInfo = parseResult.GetRequiredValue(outputArgument);
+            return await ExecuteAsync(outputInfo, cancellationToken);
         });
     }
 
-    private async Task<int> ExecuteAsync(FileInfo outputInfo)
+    private static async Task<int> ExecuteAsync(FileInfo outputInfo, CancellationToken cancellationToken)
     {
         Console.WriteLine("[INFO] Starting Scheduled Tasks scan...");
         Console.WriteLine("[INFO] Targets:     Local Machine Scheduled Tasks (Visible and Hidden)");
         Console.WriteLine($"[INFO] Output File: {outputInfo.FullName}");
 
-        bool ok = await SingleModuleJsonRunner.RunAsync(
-            new ScheduledTasksScanModule(), "Scheduled Tasks Scan Report", outputInfo);
-        return ok ? 0 : 1;
+        return await SingleModuleJsonRunner.RunAsync(
+            new ScheduledTasksScanModule(), "Scheduled Tasks Scan Report", outputInfo,
+            cancellationToken: cancellationToken);
     }
 }

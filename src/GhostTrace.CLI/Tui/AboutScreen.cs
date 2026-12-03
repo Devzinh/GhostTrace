@@ -20,14 +20,14 @@ public static class AboutScreen
             .AddColumn(new GridColumn().NoWrap().PadRight(2).Width(18))
             .AddColumn();
 
-        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{s.LblVersion}[/]",   $"[bold white]{version}[/]");
-        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{s.LblPlatform}[/]",  "[white]Windows · .NET 10[/]");
-        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{s.LblModules}[/]",   $"[white]{s.ModulesValue}[/]");
-        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{s.LblMode}[/]",      $"[white]{s.ModeValue}[/]");
+        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblVersion)}[/]",   $"[bold white]{version}[/]");
+        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblPlatform)}[/]",  "[white]Windows · .NET 10[/]");
+        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblModules)}[/]",   $"[white]{Markup.Escape(s.ModulesValue)}[/]");
+        meta.AddRow($"[{WelcomeScreen.BrandMuted}]{Markup.Escape(s.LblMode)}[/]",      $"[white]{Markup.Escape(s.ModeValue)}[/]");
 
         AnsiConsole.Write(new Panel(meta)
         {
-            Header = new PanelHeader($" [bold {WelcomeScreen.BrandAccent}]{s.AboutHeader}[/] "),
+            Header = new PanelHeader($" [bold {WelcomeScreen.BrandAccent}]{Markup.Escape(s.AboutHeader)}[/] "),
             Border = BoxBorder.Rounded,
             BorderStyle = Style.Parse(WelcomeScreen.BrandAccent),
             Padding = new Padding(2, 1, 2, 1),
@@ -39,11 +39,11 @@ public static class AboutScreen
         var modulesTable = new Table()
             .Border(TableBorder.Minimal)
             .BorderColor(Color.Grey39)
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{s.ColModule}[/]"))
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{s.ColCoverage}[/]"));
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColModule)}[/]"))
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColCoverage)}[/]"));
 
         void Row(string module, string coverage) =>
-            modulesTable.AddRow(module, $"[{WelcomeScreen.BrandMuted}]{coverage}[/]");
+            modulesTable.AddRow(Markup.Escape(module), $"[{WelcomeScreen.BrandMuted}]{Markup.Escape(coverage)}[/]");
 
         Row("FilesystemScanModule",        "File metadata in a directory (per-target)");
         Row("RegistryScanModule",          "Values under a registry key (per-target)");
@@ -73,12 +73,12 @@ public static class AboutScreen
 
         // Guarantees panel
         AnsiConsole.Write(new Panel(
-            $"[bold {WelcomeScreen.BrandOk}]{s.GuaranteesTitle}[/]\n" +
+            $"[bold {WelcomeScreen.BrandOk}]{Markup.Escape(s.GuaranteesTitle)}[/]\n" +
             $"[{WelcomeScreen.BrandMuted}]" +
-            $"  · {s.Guarantee1}\n" +
-            $"  · {s.Guarantee2}\n" +
-            $"  · {s.Guarantee3}\n" +
-            $"  · {s.Guarantee4}[/]")
+            $"  · {Markup.Escape(s.Guarantee1)}\n" +
+            $"  · {Markup.Escape(s.Guarantee2)}\n" +
+            $"  · {Markup.Escape(s.Guarantee3)}\n" +
+            $"  · {Markup.Escape(s.Guarantee4)}[/]")
         {
             Border = BoxBorder.Rounded,
             BorderStyle = Style.Parse("grey39"),
@@ -86,7 +86,7 @@ public static class AboutScreen
         });
 
         AnsiConsole.WriteLine();
-        AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{s.PressAnyKey}[/]");
+        AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.PressAnyKey)}[/]");
 
         try
         {

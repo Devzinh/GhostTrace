@@ -48,12 +48,18 @@ public sealed class StartupApprovedScanModule : IScanModule
                     bool isEnabled = IsEnabled(data);
                     if (isEnabled) enabled++; else disabled++;
 
+                    // When an item is disabled, bytes 4..11 hold the FILETIME of the change.
+                    DateTimeOffset? disabledAt = !isEnabled && data is { Length: >= 12 }
+                        ? ForensicTime.FromFileTimeBytes(data.AsSpan(4, 8))
+                        : null;
+
                     builder.AddFinding(
                         category: "StartupApproved",
                         description: valueName,
                         source: $"{label}\\...\\StartupApproved\\{sub}",
-                        timestampUtc: null,
-                        rawValue: $"State: {(isEnabled ? "ENABLED" : "DISABLED")} | Location: {sub}");
+                        timestampUtc: disabledAt,
+                        rawValue: $"State: {(isEnabled ? "ENABLED" : "DISABLED")} | Location: {sub}" +
+                                  (disabledAt.HasValue ? $" | DisabledAt: {disabledAt.Value:o}" : string.Empty));
                 }
             }
         }
@@ -62,10 +68,12 @@ public sealed class StartupApprovedScanModule : IScanModule
         return Task.FromResult(builder.Build());
     }
 
-    // Byte 0: 0x02 / 0x06 = enabled, 0x03 = disabled (rest is the disable timestamp).
-    private static bool IsEnabled(byte[]? data)
+    // Byte 0 is a flag field: an even value (0x02, 0x06) means enabled, an odd value
+    // (0x01, 0x03, 0x07) means the user disabled the item. Bytes 4..11 carry the FILETIME
+    // of the disable action.
+    internal static bool IsEnabled(byte[]? data)
     {
         if (data == null || data.Length == 0) return true;
-        return data[0] != 0x03;
+        return (data[0] & 0x01) == 0;
     }
 }
