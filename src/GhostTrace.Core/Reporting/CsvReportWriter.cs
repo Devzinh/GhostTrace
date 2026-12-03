@@ -1,13 +1,11 @@
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.Versioning;
 using System.Text;
 using GhostTrace.Core.Models;
 using GhostTrace.Core.Reports;
 
 namespace GhostTrace.Core.Reporting;
 
-[SupportedOSPlatform("windows")]
 public static class CsvReportWriter
 {
     public static void Write(FullScanReport report, string outputPath)
@@ -43,7 +41,7 @@ public static class CsvReportWriter
 
         // Spreadsheet applications evaluate cells beginning with these characters as
         // formulas. Artifact data is untrusted, so force a literal text cell.
-        if (value[0] is '=' or '+' or '-' or '@')
+        if (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
             value = "'" + value;
 
         var needsQuotes = value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r');

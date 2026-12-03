@@ -87,7 +87,7 @@ public sealed class PowerShellHistoryScanModule : IScanModule
                         rawValue: $"MARKERS: {string.Join(", ", markers)} | {Truncate(line, 400)}");
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 builder.AddError($"Failed reading history for '{userDir.Name}': {ex.Message}");
             }

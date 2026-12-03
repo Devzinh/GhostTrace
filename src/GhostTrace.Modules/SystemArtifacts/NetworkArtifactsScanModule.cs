@@ -68,7 +68,7 @@ public sealed class NetworkArtifactsScanModule : IScanModule
                 }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             builder.AddError($"Failed reading hosts file: {ex.Message}");
         }

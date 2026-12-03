@@ -3,6 +3,7 @@ using Xunit;
 
 namespace GhostTrace.Tests.Unit.Core.Localization;
 
+[Collection(LocalizationCollection.Name)]
 public class LocTests
 {
     [Theory]

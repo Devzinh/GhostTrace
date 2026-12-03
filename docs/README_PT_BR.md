@@ -20,7 +20,7 @@ Desinstalar um aplicativo nem sempre remove sua pegada operacional. Entradas de 
 
 O GhostTrace transforma essa questão abrangente em uma investigação local e focada:
 
-- **Uma varredura focada** em <!-- CONFIRME: número real de módulos, deve bater com as tabelas abaixo e com a versão em inglês --> NN módulos forenses.
+- **Uma varredura focada** em 19 módulos forenses, mais 3 coletores direcionados (22 no total).
 - **Evidências por fonte**, com achados, erros e metadados mantidos por módulo.
 - **Offline por design**, sem telemetria, uploads ou dependência de nuvem.
 - **Saída pronta para auditoria**, incluindo registros em TXT, saídas em JSON para coletores direcionados e logs de limpeza.
@@ -44,8 +44,6 @@ Get-FileHash .\GhostTrace-1.5.0-x64.msi -Algorithm SHA256
 ```
 
 Compare o resultado com o arquivo `SHA256SUMS.txt` publicado em cada release.
-
-<!-- CONFIRME: publique o SHA256SUMS.txt junto de cada release, senão remova o bloco acima -->
 
 O instalador ainda não possui assinatura de código (*code-signing*), portanto o SmartScreen e alguns produtos de EDR podem sinalizá-lo na primeira execução. Verifique o hash em vez de apenas ignorar o aviso.
 
@@ -121,14 +119,17 @@ GhostTrace.CLI --lang pt-BR
 
 ### Códigos de saída
 
-<!-- CONFIRME: ajuste para os códigos reais implementados, mantendo idênticos aos da versão em inglês -->
+`scan`:
 
 | Código | Significado |
 | --- | --- |
-| `0` | Varredura concluída e qualquer relatório solicitado foi gravado |
-| `1` | Argumentos inválidos ou ambiente não suportado |
-| `2` | Falha na gravação do relatório |
-| `3` | Cancelado pelo operador |
+| `0` | Todos os módulos concluíram (ou foram ignorados) e o relatório solicitado foi gravado |
+| `1` | Sucesso parcial: ao menos um módulo não conseguiu ler todas as fontes. Veja os erros no relatório |
+| `2` | Um módulo falhou, ou o diretório de saída / relatório não pôde ser gravado |
+| `3` | Não está sendo executado como Administrador |
+| `130` | Cancelado pelo operador (`Ctrl+C`) |
+
+Os coletores `scan-*-json` retornam `0` quando o relatório JSON foi gravado, `1` em argumentos inválidos ou falha de gravação, e `130` quando cancelados. Sintaxe de linha de comando inválida também retorna `1`.
 
 ## Da coleta à revisão
 
@@ -180,7 +181,21 @@ GhostTrace.CLI --lang pt-BR
 | `UsbDeviceScanModule` | Histórico do USBSTOR |
 | `NetworkArtifactsScanModule` | Arquivo hosts e perfis de rede conhecidos |
 
-<!-- CONFIRME: complete com os módulos restantes de "Software instalado e vestígios" para fechar a contagem declarada no topo -->
+**Software instalado e vestígios**
+
+| Módulo | Fonte |
+| --- | --- |
+| `UninstallEntriesScanModule` | Programas instalados (chaves `Uninstall` de HKLM, WOW64 e HKCU) |
+| `StartupApprovedScanModule` | Itens de inicialização ativados/desativados pelo usuário, com a data da desativação |
+| `FileSystemTraceScanModule` | Arquivos e pastas com o nome do alvo em Program Files, ProgramData e no AppData de cada perfil |
+
+**Coletores direcionados** (fora do `scan`; executados por `scan-fs-json`, `scan-reg-json`, `scan-evt-json`)
+
+| Módulo | Fonte |
+| --- | --- |
+| `FilesystemScanModule` | Metadados de arquivos em um diretório |
+| `RegistryScanModule` | Valores sob uma chave do Registro |
+| `EventLogScanModule` | Eventos recentes de Application / System |
 
 </details>
 
@@ -192,9 +207,10 @@ O GhostTrace é um **coletor somente leitura por padrão**. Seu fluxo de trabalh
 - A limpeza começa sem nenhum item pré-selecionado e exige seleção explícita mais confirmação digitada.
 - Caches de execução e históricos de atividade nunca são candidatos à limpeza.
 - Um diretório só é removível quando estiver diretamente sob uma raiz confiável, corresponder exatamente ao nome do alvo e não for um *junction* ou *symlink*.
+- Pastas compartilhadas do Windows (`Microsoft`, `Common Files`, `Temp`, `Packages`, `WindowsApps`, …) nunca são removíveis, mesmo quando correspondem exatamente ao nome buscado.
 - Correspondências parciais de nome tornam-se `FilesystemTraceHint`: reportáveis, mas nunca removíveis.
 - Relatórios JSON são gravados de forma atômica, preservando o relatório existente até que a substituição seja concluída.
-- `Ctrl+C` cancela de forma cooperativa a correlação de tarefas agendadas e a leitura de arquivos Prefetch.
+- `Ctrl+C` cancela de forma cooperativa qualquer varredura. Uma limpeza já em andamento nunca é interrompida pela metade, e seu log é sempre gravado.
 
 > Um achado é uma evidência, não um veredito. Interprete-o juntamente com a linha do tempo do host, seu ambiente e seu processo de resposta a incidentes.
 
@@ -238,7 +254,6 @@ Relatórios e logs de limpeza gravados no seu diretório de saída não são rem
 
 - [Playbook de Correlação de Tarefas Agendadas](playbooks/scheduled-tasks-correlation.md)
 - [Roadmap do produto](roadmap.md)
-- [Decisões de UX e arquitetura](design/ux-architecture-decisions.md)
 - [Guia do projeto de testes](../tests/README.md)
 - [README in English](../README.md)
 

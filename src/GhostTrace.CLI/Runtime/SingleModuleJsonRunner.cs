@@ -17,8 +17,11 @@ namespace GhostTrace.CLI.Runtime;
 /// </summary>
 internal static class SingleModuleJsonRunner
 {
-    /// <summary>Returns <c>true</c> when the JSON report was written successfully.</summary>
-    public static async Task<bool> RunAsync(
+    /// <summary>
+    /// Returns the process exit code: 0 when the JSON report was written, 1 when it could
+    /// not be written, 130 when the operator cancelled with Ctrl+C.
+    /// </summary>
+    public static async Task<int> RunAsync(
         IScanModule module,
         string reportTitle,
         FileInfo outputInfo,
@@ -35,8 +38,19 @@ internal static class SingleModuleJsonRunner
                 ? null
                 : new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(options)));
 
-        var pipeline = new ScanPipeline(new[] { module });
-        var results = await pipeline.ExecuteAsync(context, cancellationToken);
+        using var cancellation = new ConsoleCancellationScope(cancellationToken);
+
+        IReadOnlyList<IScanResult> results;
+        try
+        {
+            var pipeline = new ScanPipeline(new[] { module });
+            results = await pipeline.ExecuteAsync(context, cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Console.WriteLine("[INFO] Scan cancelled by user. No report was written.");
+            return 130;
+        }
 
         Console.WriteLine("[INFO] Scan completed. Generating JSON report...");
 
@@ -46,6 +60,9 @@ internal static class SingleModuleJsonRunner
             ScanId: scanId,
             GeneratedAtUtc: DateTimeOffset.UtcNow);
 
-        return await JsonReportHelper.TryWriteReportAsync(outputInfo, descriptor, results, cancellationToken);
+        // The report is written without the cancellation token: once the evidence is
+        // collected, a late Ctrl+C must not discard it.
+        bool ok = await JsonReportHelper.TryWriteReportAsync(outputInfo, descriptor, results);
+        return ok ? 0 : 1;
     }
 }

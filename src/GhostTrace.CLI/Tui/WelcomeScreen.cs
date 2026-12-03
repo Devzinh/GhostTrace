@@ -29,16 +29,16 @@ public static class WelcomeScreen
 
         // Tagline row
         AnsiConsole.MarkupLine(
-            $"  [bold {BrandAccent}]{s.Tagline}[/]  " +
+            $"  [bold {BrandAccent}]{Markup.Escape(s.Tagline)}[/]  " +
             $"[{BrandDim}]·[/]  [white]v{version}[/]  " +
             $"[{BrandDim}]·[/]  [{BrandMuted}].NET 10[/]  " +
             $"[{BrandDim}]·[/]  [{BrandMuted}]Windows x64[/]");
 
         // Trust badges — inverted so they read as labels
         AnsiConsole.MarkupLine(
-            $"  [black on {BrandAccent}] {s.BadgeReadOnly} [/]  " +
-            $"[black on {BrandAccent}] {s.BadgeOffline} [/]  " +
-            $"[black on {BrandAccent}] {s.BadgeNoMutations} [/]");
+            $"  [black on {BrandAccent}] {Markup.Escape(s.BadgeReadOnly)} [/]  " +
+            $"[black on {BrandAccent}] {Markup.Escape(s.BadgeOffline)} [/]  " +
+            $"[black on {BrandAccent}] {Markup.Escape(s.BadgeNoMutations)} [/]");
 
         AnsiConsole.Write(new Rule().RuleStyle(BrandAccent));
         AnsiConsole.WriteLine();

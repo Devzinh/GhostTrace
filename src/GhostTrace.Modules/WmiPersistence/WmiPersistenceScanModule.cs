@@ -79,7 +79,7 @@ public sealed class WmiPersistenceScanModule : IScanModule
         {
             builder.AddError($"WMI error accessing root\\subscription: {ex.Message}").ForceStatus(ScanStatus.Failure);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             builder.AddError($"Unexpected error connecting to WMI: {ex.Message}").ForceStatus(ScanStatus.Failure);
         }

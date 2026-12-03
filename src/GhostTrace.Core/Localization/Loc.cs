@@ -57,9 +57,9 @@ public static class Loc
     public static readonly LocaleStrings Portuguese = new()
     {
         Tagline = "Caçador de Rastros Forenses",
-        BadgeReadOnly = "SOMENTE-LEITURA",
+        BadgeReadOnly = "SCAN SÓ-LEITURA",
         BadgeOffline = "OFFLINE",
-        BadgeNoMutations = "SCAN SÓ-LEITURA",
+        BadgeNoMutations = "LIMPEZA OPCIONAL",
 
         MenuMainTitle = "Menu principal",
         MenuChooseAction = "escolha uma ação",
@@ -185,14 +185,31 @@ public static class Loc
         RptDescription = "Descrição",
         RptSource = "Origem",
         RptRawValue = "Valor",
+
+        NegativeKey = "N",
+        InvalidChoice = "Responda com uma das teclas indicadas.",
+        NonInteractiveFallback = "Nenhum console interativo detectado — executando em modo silencioso (gera relatório .txt, sem limpeza).",
+        CtrlCHint = "Ctrl+C cancela a busca com segurança.",
+        ScanningFmt = "Varrendo {0}/{1} · {2}",
+        ErrorsCountFmt = "{0} erro(s)",
+        PartialHint = "Algumas fontes não puderam ser lidas por completo — exporte o relatório para ver os erros de cada módulo antes de considerar uma fonte limpa.",
+        StatusSuccess = "SUCESSO",
+        StatusPartial = "PARCIAL",
+        StatusFailure = "FALHA",
+        StatusSkipped = "IGNORADO",
+        LogHost = "Host",
+        RptErrors = "Erros",
+        RptAllFindings = "Todos os achados",
+        RptNoErrors = "Nenhum erro.",
+        RptCategory = "Categoria",
     };
 
     public static readonly LocaleStrings Spanish = new()
     {
         Tagline = "Cazador de Rastros Forenses",
-        BadgeReadOnly = "SOLO-LECTURA",
+        BadgeReadOnly = "ESCANEO SOLO-LECTURA",
         BadgeOffline = "SIN CONEXIÓN",
-        BadgeNoMutations = "ESCANEO SOLO-LECTURA",
+        BadgeNoMutations = "LIMPIEZA OPCIONAL",
 
         MenuMainTitle = "Menú principal",
         MenuChooseAction = "elija una acción",
@@ -318,5 +335,22 @@ public static class Loc
         RptDescription = "Descripción",
         RptSource = "Origen",
         RptRawValue = "Valor",
+
+        NegativeKey = "N",
+        InvalidChoice = "Responda con una de las teclas indicadas.",
+        NonInteractiveFallback = "No se detectó una consola interactiva — ejecutando en modo silencioso (se genera un informe .txt, sin limpieza).",
+        CtrlCHint = "Ctrl+C cancela la búsqueda de forma segura.",
+        ScanningFmt = "Analizando {0}/{1} · {2}",
+        ErrorsCountFmt = "{0} error(es)",
+        PartialHint = "Algunas fuentes no pudieron leerse por completo — exporte el informe para ver los errores de cada módulo antes de considerar una fuente limpia.",
+        StatusSuccess = "ÉXITO",
+        StatusPartial = "PARCIAL",
+        StatusFailure = "FALLO",
+        StatusSkipped = "OMITIDO",
+        LogHost = "Host",
+        RptErrors = "Errores",
+        RptAllFindings = "Todos los hallazgos",
+        RptNoErrors = "Sin errores.",
+        RptCategory = "Categoría",
     };
 }

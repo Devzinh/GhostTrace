@@ -73,7 +73,7 @@ public sealed class ShimcacheScanModule : IScanModule
         {
             builder.AddError($"Failed to parse Shimcache format: {ex.Message}").ForceStatus(ScanStatus.Failure);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             builder.AddError($"Unexpected error parsing Shimcache binary block: {ex.Message}").ForceStatus(ScanStatus.Failure);
         }

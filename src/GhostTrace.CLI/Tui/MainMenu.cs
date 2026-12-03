@@ -40,13 +40,14 @@ public static class MainMenu
 
             var selected = AnsiConsole.Prompt(
                 new SelectionPrompt<MenuItem>()
-                    .Title($"  [bold]{s.MenuMainTitle}[/]  [{WelcomeScreen.BrandDim}]· {s.MenuChooseAction}[/]")
+                    .Title($"  [bold]{Markup.Escape(s.MenuMainTitle)}[/]  [{WelcomeScreen.BrandDim}]· {Markup.Escape(s.MenuChooseAction)}[/]")
+                    .WrapAround()
                     .PageSize(10)
                     .HighlightStyle(Style.Parse($"black on {WelcomeScreen.BrandAccent}"))
                     .UseConverter(item =>
                         $"  [{WelcomeScreen.BrandAccent}]{item.Icon}[/]  " +
-                        $"[bold]{item.Title,-28}[/] " +
-                        $"[{WelcomeScreen.BrandDim}]{item.Description}[/]")
+                        $"[bold]{Markup.Escape(item.Title.PadRight(28))}[/] " +
+                        $"[{WelcomeScreen.BrandDim}]{Markup.Escape(item.Description)}[/]")
                     .AddChoices(BuildItems()));
 
             AnsiConsole.WriteLine();
@@ -66,12 +67,10 @@ public static class MainMenu
             await HuntTracesAsync();
 
             AnsiConsole.WriteLine();
-            var another = AnsiConsole.Prompt(
-                new TextPrompt<string>($"[bold]{s.PromptAnotherSearch}[/] [{WelcomeScreen.BrandDim}]({s.YesNoExitHint})[/]")
-                    .AllowEmpty()
-                    .DefaultValue(s.AffirmativeKey));
+            bool another = AnsiConsole.Prompt(
+                ScanCommand.Confirm($"[bold]{Markup.Escape(s.PromptAnotherSearch)}[/]", defaultValue: true));
 
-            if (!another.Equals(s.AffirmativeKey, StringComparison.OrdinalIgnoreCase))
+            if (!another)
             {
                 Goodbye();
                 return;
@@ -82,16 +81,17 @@ public static class MainMenu
     private static async Task HuntTracesAsync()
     {
         var s = Loc.Current;
-        string term = string.Empty;
-        while (string.IsNullOrWhiteSpace(term))
-        {
-            term = AnsiConsole.Ask<string>(
-                $"[bold]{s.PromptSoftwareName}[/] [{WelcomeScreen.BrandDim}]({s.PromptSoftwareNameHint})[/]:");
-            if (string.IsNullOrWhiteSpace(term))
-                AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandAlert}]✗ {s.ErrorEmptyName}[/]");
-        }
+        string term = AnsiConsole.Prompt(
+            new TextPrompt<string>(
+                $"[bold]{Markup.Escape(s.PromptSoftwareName)}[/] [{WelcomeScreen.BrandDim}]({Markup.Escape(s.PromptSoftwareNameHint)})[/]:")
+                .Validate(v => ScanCommand.NormalizeFilter(v) is not null
+                    ? ValidationResult.Success()
+                    : ValidationResult.Error($"  [{WelcomeScreen.BrandAlert}]✗ {Markup.Escape(s.ErrorEmptyName)}[/]")));
 
         string outputDir = PromptOutputDir();
+
+        // Start the hunt on a clean screen (the scan draws its own header).
+        AnsiConsole.Clear();
 
         // The scan shows the traces, then offers interactive removal + an optional report.
         await ScanCommand.ExecuteScanAsync(
@@ -108,9 +108,10 @@ public static class MainMenu
         string defaultDir = DefaultReportsDirectory();
         return AnsiConsole.Prompt(
             new TextPrompt<string>(
-                $"[bold]{s.PromptOutputDir}[/] [{WelcomeScreen.BrandDim}]({s.EnterEquals} {Markup.Escape(defaultDir)})[/]")
+                $"[bold]{Markup.Escape(s.PromptOutputDir)}[/] [{WelcomeScreen.BrandDim}]({Markup.Escape(s.EnterEquals)} {Markup.Escape(defaultDir)})[/]:")
                 .AllowEmpty()
-                .DefaultValue(defaultDir));
+                .DefaultValue(defaultDir)
+                .HideDefaultValue());
     }
 
     private static string DefaultReportsDirectory()

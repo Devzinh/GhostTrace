@@ -93,7 +93,7 @@ public sealed class EventLogScanModule : IScanModule
         {
             builder.AddError($"Access denied to event log '{logName}': {ex.Message}").ForceStatus(ScanStatus.Failure);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             builder.AddError($"Failed to open or enumerate event log '{logName}': {ex.Message}");
             if (builder.FindingCount == 0) builder.ForceStatus(ScanStatus.Failure);

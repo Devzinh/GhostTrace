@@ -9,9 +9,9 @@ public sealed class LocaleStrings
 {
     // ── Brand / welcome ──
     public string Tagline { get; init; } = "Forensic Trace Hunter";
-    public string BadgeReadOnly { get; init; } = "READ-ONLY";
+    public string BadgeReadOnly { get; init; } = "READ-ONLY SCAN";
     public string BadgeOffline { get; init; } = "OFFLINE";
-    public string BadgeNoMutations { get; init; } = "SCAN READ-ONLY";
+    public string BadgeNoMutations { get; init; } = "OPT-IN CLEANUP";
 
     // ── Main menu ──
     public string MenuMainTitle { get; init; } = "Main menu";
@@ -146,4 +146,22 @@ public sealed class LocaleStrings
     public string RptDescription { get; init; } = "Description";
     public string RptSource { get; init; } = "Source";
     public string RptRawValue { get; init; } = "RawValue";
+
+    // ── Added in the QA pass ──
+    public string NegativeKey { get; init; } = "N";
+    public string InvalidChoice { get; init; } = "Please answer with one of the listed keys.";
+    public string NonInteractiveFallback { get; init; } = "No interactive console detected — running in quiet mode (a .txt report is written, no cleanup).";
+    public string CtrlCHint { get; init; } = "Ctrl+C cancels the scan safely.";
+    public string ScanningFmt { get; init; } = "Scanning {0}/{1} · {2}";
+    public string ErrorsCountFmt { get; init; } = "{0} error(s)";
+    public string PartialHint { get; init; } = "Some sources could not be fully read — export the report to see each module's errors before treating a source as clean.";
+    public string StatusSuccess { get; init; } = "SUCCESS";
+    public string StatusPartial { get; init; } = "PARTIAL";
+    public string StatusFailure { get; init; } = "FAILURE";
+    public string StatusSkipped { get; init; } = "SKIPPED";
+    public string LogHost { get; init; } = "Host";
+    public string RptErrors { get; init; } = "Errors";
+    public string RptAllFindings { get; init; } = "All findings";
+    public string RptNoErrors { get; init; } = "No errors.";
+    public string RptCategory { get; init; } = "Category";
 }

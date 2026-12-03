@@ -89,7 +89,7 @@ public sealed class TaskCacheScanModule : IScanModule
             {
                 builder.AddError($"Access denied opening subkey '{subLogicalPath}': {ex.Message}");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 builder.AddError($"Unexpected error opening subkey '{subLogicalPath}': {ex.Message}");
             }

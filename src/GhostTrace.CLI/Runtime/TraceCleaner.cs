@@ -5,6 +5,7 @@ using System.Runtime.Versioning;
 using GhostTrace.Core.Localization;
 using GhostTrace.Core.Models;
 using GhostTrace.Core.Reports;
+using GhostTrace.Modules.Common;
 using Microsoft.Win32;
 
 namespace GhostTrace.CLI.Runtime;
@@ -29,12 +30,14 @@ internal static class TraceCleaner
 
     public enum CleanupStatus { Removed, Skipped, Error }
 
-    public sealed record RemovableTrace(string Category, string Target, string ValueName)
+    /// <param name="IsDirectory">
+    /// Whether the target was a directory when it was collected (and so when the operator
+    /// approved it). Removal honours this kind: a trace approved as a file never reaches the
+    /// recursive directory branch, even if the path is swapped for a folder meanwhile.
+    /// </param>
+    public sealed record RemovableTrace(string Category, string Target, string ValueName, bool IsDirectory = false)
     {
         public bool IsRegistry => string.Equals(Category, "PersistenceRegistryRun", StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>True when the target is an existing on-disk directory (vs a file).</summary>
-        public bool IsDirectory => !IsRegistry && SafeIsDirectory(Target);
 
         public string Display => IsRegistry ? $"{Target} :: {ValueName}" : Target;
     }
@@ -66,7 +69,8 @@ internal static class TraceCleaner
                 string dedupeKey = $"{f.Category}|{f.Source}|{valueName}";
                 if (seen.Add(dedupeKey))
                 {
-                    list.Add(new RemovableTrace(f.Category, f.Source, valueName));
+                    bool isDirectory = valueName.Length == 0 && SafeIsDirectory(f.Source);
+                    list.Add(new RemovableTrace(f.Category, f.Source, valueName, isDirectory));
                 }
             }
         }
@@ -79,7 +83,7 @@ internal static class TraceCleaner
     {
         try
         {
-            return trace.IsRegistry ? RemoveRegistryValue(trace) : RemoveFilesystem(trace.Target);
+            return trace.IsRegistry ? RemoveRegistryValue(trace) : RemoveFilesystem(trace.Target, trace.IsDirectory);
         }
         catch (Exception ex)
         {
@@ -105,14 +109,28 @@ internal static class TraceCleaner
         string name;
         try { name = Path.GetFileName(f.Source.TrimEnd('\\', '/')); }
         catch { return false; }
-             return !string.IsNullOrEmpty(name) &&
-                 string.Equals(name, targetName, StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(name)) return false;
+
+        string target = targetName.Trim();
+        if (string.Equals(name, target, StringComparison.OrdinalIgnoreCase)) return true;
+
+        // Files may also match on their stem: a Startup shortcut "NVIDIA.lnk" or a
+        // leftover "nvidia.log" belongs to the hunted "nvidia". Folders must match exactly.
+        bool isFileFinding = !string.Equals(f.Category, "FilesystemTrace", StringComparison.OrdinalIgnoreCase)
+                             || !SafeIsDirectory(f.Source);
+        return isFileFinding &&
+               string.Equals(Path.GetFileNameWithoutExtension(name), target, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static CleanupOutcome RemoveFilesystem(string path)
+    private static CleanupOutcome RemoveFilesystem(string path, bool approvedAsDirectory)
     {
         if (Directory.Exists(path))
         {
+            // The operator approved a file: never recurse into whatever now sits at that path.
+            if (!approvedAsDirectory)
+            {
+                return new CleanupOutcome(CleanupStatus.Skipped, string.Format(Loc.Current.BlockedDirFmt, path));
+            }
             // Recursive deletion is only allowed for validated product-owned
             // locations (direct children of the curated leftover roots). Anything
             // else — system dirs, drive roots, nested shared folders — is blocked.
@@ -184,7 +202,18 @@ internal static class TraceCleaner
     /// AppData\Local / Roaming / LocalLow). The roots themselves, drive roots and any
     /// deeper or unrelated path are rejected.
     /// </summary>
-    internal static bool IsTrustedRemovableDirectory(string path) => HasTrustedParent(path);
+    internal static bool IsTrustedRemovableDirectory(string path)
+    {
+        string name;
+        try { name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path))); }
+        catch { return false; }
+
+        // Shared OS / platform folders (Microsoft, Common Files, Temp, Packages…) are never
+        // product-owned, whatever the hunted name was.
+        if (ProtectedLocations.IsSharedFolderName(name)) return false;
+
+        return HasTrustedParent(path);
+    }
 
     /// <summary>
     /// Trust rule for single-file deletion: the file must sit directly in a curated

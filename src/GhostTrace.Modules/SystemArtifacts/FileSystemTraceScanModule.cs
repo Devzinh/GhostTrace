@@ -84,7 +84,8 @@ public sealed class FileSystemTraceScanModule : IScanModule
                         // the target is removable. A name hit inside an unrelated
                         // shared path is a report-only hint.
                         bool highConfidence = depth == 0 &&
-                            string.Equals(fileName, target, StringComparison.OrdinalIgnoreCase);
+                            (string.Equals(fileName, target, StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(Path.GetFileNameWithoutExtension(fileName), target, StringComparison.OrdinalIgnoreCase));
 
                         AddFileTrace(builder, file, highConfidence);
                         matches++;
@@ -105,14 +106,21 @@ public sealed class FileSystemTraceScanModule : IScanModule
                 if (matches >= MaxMatches) return;
                 string folderName = Path.GetFileName(sub);
 
+                // Never follow junctions / symlinks: they can point outside the curated
+                // roots (or back at an ancestor, e.g. the legacy "Application Data" loop).
+                if (IsReparsePoint(sub)) continue;
+
                 if (folderName.Contains(target, StringComparison.OrdinalIgnoreCase))
                 {
                     // Only a folder that sits directly under a curated root AND whose
                     // name exactly matches the target is a high-confidence product-owned
                     // leftover. Deeper or loose substring hits are report-only hints —
                     // a substring like "edge" must never mark a shared folder removable.
+                    // Shared OS folders (Microsoft, Common Files, Temp…) are never
+                    // product-owned, even on an exact name match.
                     bool highConfidence = depth == 0 &&
-                        string.Equals(folderName, target, StringComparison.OrdinalIgnoreCase);
+                        string.Equals(folderName, target, StringComparison.OrdinalIgnoreCase) &&
+                        !ProtectedLocations.IsSharedFolderName(folderName);
 
                     AddFolderTrace(builder, sub, highConfidence);
                     matches++;
@@ -153,6 +161,12 @@ public sealed class FileSystemTraceScanModule : IScanModule
             source: folder,
             timestampUtc: modified,
             rawValue: $"Folder | Modified: {modified?.ToString("o") ?? "N/A"}{(highConfidence ? "" : " | Hint: name substring match only (not removable)")}");
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+        catch { return true; } // unreadable → treat as unsafe to traverse
     }
 
     private static IEnumerable<string> CommonRoots()

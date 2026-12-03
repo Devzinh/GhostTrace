@@ -1,14 +1,12 @@
 using System;
 using System.IO;
 using System.Net;
-using System.Runtime.Versioning;
 using System.Text;
 using GhostTrace.Core.Enums;
 using GhostTrace.Core.Reports;
 
 namespace GhostTrace.Core.Reporting;
 
-[SupportedOSPlatform("windows")]
 public static class HtmlReportWriter
 {
     public static void Write(FullScanReport report, string outputPath)
@@ -61,7 +59,7 @@ public static class HtmlReportWriter
         sb.AppendLine($"            <div style=\"display: grid; grid-template-columns: 150px 1fr; gap: 0.5rem;\">");
         sb.AppendLine($"                <span style=\"color: #94a3b8;\">Host</span><span>{WebUtility.HtmlEncode(report.MachineName)}</span>");
         sb.AppendLine($"                <span style=\"color: #94a3b8;\">OS</span><span>{WebUtility.HtmlEncode(report.OsVersion)}</span>");
-        sb.AppendLine($"                <span style=\"color: #94a3b8;\">Scan Start</span><span>{WebUtility.HtmlEncode(report.ScanStartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zz"))}</span>");
+        sb.AppendLine($"                <span style=\"color: #94a3b8;\">Scan Start</span><span>{WebUtility.HtmlEncode(report.ScanStartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"))}</span>");
         sb.AppendLine($"                <span style=\"color: #94a3b8;\">Duration</span><span>{WebUtility.HtmlEncode(report.Duration.ToString(@"hh\:mm\:ss\.fff"))}</span>");
         if (report.FilterTerm != null)
         {

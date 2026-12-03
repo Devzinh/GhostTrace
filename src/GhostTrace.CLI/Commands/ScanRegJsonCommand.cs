@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
 using GhostTrace.Modules.Registry;
@@ -17,32 +16,35 @@ public sealed class ScanRegJsonCommand : Command
     public ScanRegJsonCommand()
         : base("scan-reg-json", "Runs a registry scan on a specific subkey and outputs a JSON report.")
     {
-        var hiveArgument = new Argument<string>(
-            name: "registryHive",
-            description: "The base registry hive (e.g., CurrentUser, LocalMachine).");
-
-        var subKeyArgument = new Argument<string>(
-            name: "subKeyPath",
-            description: "The subkey path to scan (e.g., Software\\Microsoft\\Windows\\CurrentVersion\\Run).");
-
-        var outputArgument = new Argument<FileInfo>(
-            name: "outputPath",
-            description: "The path to the output JSON file.");
-
-        AddArgument(hiveArgument);
-        AddArgument(subKeyArgument);
-        AddArgument(outputArgument);
-
-        this.SetHandler(async (InvocationContext context) =>
+        var hiveArgument = new Argument<string>("registryHive")
         {
-            var hiveName = context.ParseResult.GetValueForArgument(hiveArgument)!;
-            var subKeyPath = context.ParseResult.GetValueForArgument(subKeyArgument)!;
-            var outputInfo = context.ParseResult.GetValueForArgument(outputArgument)!;
-            context.ExitCode = await ExecuteAsync(hiveName, subKeyPath, outputInfo);
+            Description = "The base registry hive (e.g., CurrentUser, LocalMachine)."
+        };
+
+        var subKeyArgument = new Argument<string>("subKeyPath")
+        {
+            Description = "The subkey path to scan (e.g., Software\\Microsoft\\Windows\\CurrentVersion\\Run)."
+        };
+
+        var outputArgument = new Argument<FileInfo>("outputPath")
+        {
+            Description = "The path to the output JSON file."
+        };
+
+        Arguments.Add(hiveArgument);
+        Arguments.Add(subKeyArgument);
+        Arguments.Add(outputArgument);
+
+        SetAction(async (parseResult, cancellationToken) =>
+        {
+            var hiveName = parseResult.GetRequiredValue(hiveArgument);
+            var subKeyPath = parseResult.GetRequiredValue(subKeyArgument);
+            var outputInfo = parseResult.GetRequiredValue(outputArgument);
+            return await ExecuteAsync(hiveName, subKeyPath, outputInfo, cancellationToken);
         });
     }
 
-    private async Task<int> ExecuteAsync(string hiveName, string subKeyPath, FileInfo outputInfo)
+    private static async Task<int> ExecuteAsync(string hiveName, string subKeyPath, FileInfo outputInfo, CancellationToken cancellationToken)
     {
         if (!Enum.TryParse<RegistryHive>(hiveName, true, out _))
         {
@@ -61,13 +63,13 @@ public sealed class ScanRegJsonCommand : Command
         Console.WriteLine($"[INFO] SubKey:      {subKeyPath}");
         Console.WriteLine($"[INFO] Output File: {outputInfo.FullName}");
 
-        bool ok = await SingleModuleJsonRunner.RunAsync(
+        return await SingleModuleJsonRunner.RunAsync(
             new RegistryScanModule(), "Registry Scan Report", outputInfo,
             options: new Dictionary<string, string>
             {
                 ["registryHive"] = hiveName,
                 ["subKeyPath"] = subKeyPath
-            });
-        return ok ? 0 : 1;
+            },
+            cancellationToken: cancellationToken);
     }
 }
