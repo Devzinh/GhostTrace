@@ -62,6 +62,7 @@ var rootCommand = new RootCommand("GhostTrace — local Windows forensic trace h
     new ScanRegJsonCommand(),
     new ScanEvtJsonCommand(),
     new ScanTestJsonCommand(),
+    new UpdateCommand(),
 };
 
 // Every command handles Ctrl+C itself (cooperative cancellation, never a hard kill in
