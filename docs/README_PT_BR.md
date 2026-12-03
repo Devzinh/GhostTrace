@@ -244,7 +244,7 @@ O GhostTrace é um **coletor somente leitura por padrão**. Seu fluxo de trabalh
 - Pull requests restauram, compilam e testam no Windows com .NET 10.
 - A etapa de lançamento testa a solução `GhostTrace.sln` completa antes de compilar o MSI.
 - Tanto `src/GhostTrace.Tests` quanto `tests/GhostTrace.Tests.Unit` estão incluídos na solução e no CI.
-- Todo push no `main` que altera o produto publica um release automaticamente, aumentando o patch (`1.5.0` → `1.5.1`). Aumente `GhostTraceVersion` no `Directory.Build.props` para lançar uma nova versão minor/major, ou rode o workflow de release manualmente e escolha `patch`, `minor` ou `major`.
+- Pushes no `main` que alteram o produto publicam automaticamente um release da versão mais recente do `main`, aumentando o patch (`1.5.0` → `1.5.1`). Pushes que chegam enquanto um release está rodando saem juntos no próximo. Mudanças só em documentação ou em workflows não geram release. Aumente `GhostTraceVersion` no `Directory.Build.props` para lançar uma nova versão minor/major, ou rode o workflow de release manualmente e escolha `patch`, `minor` ou `major`.
 - Versões estáveis aceitam apenas tags no formato `v<major>.<minor>.<patch>`.
 - O GhostTrace é distribuído sob a [Licença MIT](../LICENSE).
 

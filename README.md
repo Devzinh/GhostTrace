@@ -244,7 +244,7 @@ GhostTrace is a **read-only collector by default**. Its cleanup workflow targets
 - Pull requests restore, build, and test on Windows with .NET 10.
 - The release gate tests the full `GhostTrace.sln` before building the MSI.
 - Both `src/GhostTrace.Tests` and `tests/GhostTrace.Tests.Unit` are included in the solution and CI.
-- Every push to `main` that changes the product publishes a release automatically: the patch number goes up (`1.5.0` → `1.5.1`). Raise `GhostTraceVersion` in `Directory.Build.props` to release a new minor/major version, or run the release workflow by hand and choose `patch`, `minor` or `major`.
+- Pushes to `main` that change the product publish a release of the latest `main` automatically, with the patch number bumped (`1.5.0` → `1.5.1`). Pushes that land while a release is running ship together in the next one. Docs-only and workflow-only changes do not release. Raise `GhostTraceVersion` in `Directory.Build.props` to release a new minor/major version, or run the release workflow by hand and choose `patch`, `minor` or `major`.
 - Stable releases accept only `v<major>.<minor>.<patch>` tags.
 - GhostTrace is released under the [MIT License](LICENSE).
 
