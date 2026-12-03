@@ -22,7 +22,7 @@ O GhostTrace transforma essa questão abrangente em uma investigação local e f
 
 - **Uma varredura focada** em 19 módulos forenses, mais 3 coletores direcionados (22 no total).
 - **Evidências por fonte**, com achados, erros e metadados mantidos por módulo.
-- **Offline por design**, sem telemetria, uploads ou dependência de nuvem.
+- **Offline por design**, sem telemetria, uploads ou dependência de nuvem. O único acesso à rede é a verificação de atualização, e só quando você pede.
 - **Saída pronta para auditoria**, incluindo registros em TXT, saídas em JSON para coletores direcionados e logs de limpeza.
 - **Limpeza controlada por humanos**, nunca remediação automática.
 
@@ -109,6 +109,7 @@ O parâmetro `--quiet` cria um registro TXT não interativo. Falhas na gravaçã
 | Gravar um registro de varredura amigável para scripts | `GhostTrace.CLI scan --name <n> --quiet --output <diretório>` |
 | Correlacionar COM e TaskCache do Agendador de Tarefas | `GhostTrace.CLI scan-tasks-correlate-json --output <relatório.json>` |
 | Inspecionar um diretório, chave do Registro ou Log de Eventos | `scan-fs-json`, `scan-reg-json`, `scan-evt-json` |
+| Verificar se há versão nova / atualizar | `GhostTrace.CLI update --check` / `GhostTrace.CLI update` |
 
 Escolha o idioma da interface com `--lang`:
 
@@ -130,6 +131,12 @@ GhostTrace.CLI --lang pt-BR
 | `130` | Cancelado pelo operador (`Ctrl+C`) |
 
 Os coletores `scan-*-json` retornam `0` quando o relatório JSON foi gravado, `1` em argumentos inválidos ou falha de gravação, e `130` quando cancelados. Sintaxe de linha de comando inválida também retorna `1`.
+
+O `update` retorna `0` quando já está na versão mais recente ou quando o instalador foi iniciado, `1` quando a verificação, o download ou a conferência falharam, `2` quando há uma versão nova que não foi instalada (`--check`, ou sem console para confirmar), e `130` quando cancelado.
+
+### Atualização
+
+Escolha **Verificar atualizações** no menu, ou rode `GhostTrace.CLI update` em um prompt elevado (`--yes` pula a confirmação). O GhostTrace lê a versão publicada mais recente no GitHub, baixa o MSI e o executa **somente se** o SHA-256 bater com o `SHA256SUMS.txt` do release. O MSI atualiza a versão instalada. Nada é verificado automaticamente: a varredura nunca usa a rede.
 
 ## Da coleta à revisão
 
@@ -203,7 +210,7 @@ Os coletores `scan-*-json` retornam `0` quando o relatório JSON foi gravado, `1
 
 O GhostTrace é um **coletor somente leitura por padrão**. Seu fluxo de trabalho de limpeza é focado em vestígios de software, não em remediação automática de malware.
 
-- Nenhuma chamada de rede, telemetria, envio de evidências ou conta em nuvem é necessária.
+- A varredura não faz nenhuma chamada de rede. Não há telemetria, envio de evidências nem conta em nuvem. A rede só é usada pelo `update`, quando você o executa.
 - A limpeza começa sem nenhum item pré-selecionado e exige seleção explícita mais confirmação digitada.
 - Caches de execução e históricos de atividade nunca são candidatos à limpeza.
 - Um diretório só é removível quando estiver diretamente sob uma raiz confiável, corresponder exatamente ao nome do alvo e não for um *junction* ou *symlink*.
@@ -237,6 +244,7 @@ O GhostTrace é um **coletor somente leitura por padrão**. Seu fluxo de trabalh
 - Pull requests restauram, compilam e testam no Windows com .NET 10.
 - A etapa de lançamento testa a solução `GhostTrace.sln` completa antes de compilar o MSI.
 - Tanto `src/GhostTrace.Tests` quanto `tests/GhostTrace.Tests.Unit` estão incluídos na solução e no CI.
+- Todo push no `main` que altera o produto publica um release automaticamente, aumentando o patch (`1.5.0` → `1.5.1`). Aumente `GhostTraceVersion` no `Directory.Build.props` para lançar uma nova versão minor/major, ou rode o workflow de release manualmente e escolha `patch`, `minor` ou `major`.
 - Versões estáveis aceitam apenas tags no formato `v<major>.<minor>.<patch>`.
 - O GhostTrace é distribuído sob a [Licença MIT](../LICENSE).
 

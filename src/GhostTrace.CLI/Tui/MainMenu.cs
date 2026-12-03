@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.Versioning;
+using System.Threading;
 using System.Threading.Tasks;
 using GhostTrace.CLI.Commands;
 using GhostTrace.Core.Localization;
@@ -13,6 +14,7 @@ public static class MainMenu
     private enum MenuChoice
     {
         HuntTraces,
+        Update,
         About,
         Exit
     }
@@ -25,6 +27,7 @@ public static class MainMenu
         return new[]
         {
             new MenuItem(MenuChoice.HuntTraces, "◎", s.MenuHuntTitle, s.MenuHuntDesc),
+            new MenuItem(MenuChoice.Update,     "↻", s.MenuUpdateTitle, s.MenuUpdateDesc),
             new MenuItem(MenuChoice.About,      "ⓘ", s.MenuAboutTitle, s.MenuAboutDesc),
             new MenuItem(MenuChoice.Exit,       "⏻", s.MenuExitTitle, s.MenuExitDesc),
         };
@@ -56,6 +59,18 @@ public static class MainMenu
             {
                 Goodbye();
                 return;
+            }
+
+            if (selected.Choice == MenuChoice.Update)
+            {
+                int result = await UpdateCommand.RunAsync(checkOnly: false, assumeYes: false, CancellationToken.None);
+                // The installer was started: close so it can replace this executable.
+                if (result == UpdateCommand.ExitCodes.Ok && UpdateCommand.InstallerStarted) return;
+
+                AnsiConsole.WriteLine();
+                AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.PressAnyKey)}[/]");
+                Console.ReadKey(intercept: true);
+                continue;
             }
 
             if (selected.Choice == MenuChoice.About)

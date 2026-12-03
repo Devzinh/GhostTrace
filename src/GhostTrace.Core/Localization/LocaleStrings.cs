@@ -46,7 +46,7 @@ public sealed class LocaleStrings
     public string Guarantee1 { get; init; } = "The scan is read-only — nothing is changed while scanning.";
     public string Guarantee2 { get; init; } = "Removal happens only after you select and confirm (YES), with a log.";
     public string Guarantee3 { get; init; } = "Forensic evidence (execution/history) is never deletable.";
-    public string Guarantee4 { get; init; } = "No network calls are made.";
+    public string Guarantee4 { get; init; } = "Scans never use the network; it is only used when you ask for an update.";
     public string PressAnyKey { get; init; } = "Press any key to return...";
 
     // ── Scan command: intro panel ──
@@ -164,4 +164,22 @@ public sealed class LocaleStrings
     public string RptAllFindings { get; init; } = "All findings";
     public string RptNoErrors { get; init; } = "No errors.";
     public string RptCategory { get; init; } = "Category";
+
+    // ── Updates (on request only) ──
+    public string MenuUpdateTitle { get; init; } = "Check for updates";
+    public string MenuUpdateDesc { get; init; } = "Download and install the latest release";
+    public string UpdNetworkNote { get; init; } = "Connecting to github.com — only now, because you asked. Scans never use the network.";
+    public string UpdChecking { get; init; } = "Checking for a newer version…";
+    public string UpdNoRelease { get; init; } = "No published release with an installer was found.";
+    public string UpdUpToDateFmt { get; init; } = "You already have the latest version ({0}).";
+    public string UpdAvailableFmt { get; init; } = "Version {0} is available (you have {1}).";
+    public string UpdReleaseNotes { get; init; } = "Release notes";
+    public string UpdPromptInstall { get; init; } = "Download and install it now?";
+    public string UpdUseYes { get; init; } = "Run \"GhostTrace.CLI update --yes\" to install it.";
+    public string UpdNoChecksum { get; init; } = "This release has no SHA256SUMS.txt — an unverified installer is never run.";
+    public string UpdDownloadingFmt { get; init; } = "Downloading {0}";
+    public string UpdVerified { get; init; } = "SHA-256 verified.";
+    public string UpdLaunching { get; init; } = "Starting the installer — GhostTrace will close now and the new version replaces it.";
+    public string UpdErrorFmt { get; init; } = "Update failed: {0}";
+    public string UpdCancelled { get; init; } = "Update cancelled — nothing was installed.";
 }

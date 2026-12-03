@@ -1,12 +1,111 @@
 name: Release GhostTrace
 
+# Every push to main that changes the product publishes a new release automatically:
+#   · the version is the highest existing v* tag with the patch bumped (1.5.0 → 1.5.1);
+#   · raising <GhostTraceVersion> in Directory.Build.props above the latest tag releases
+#     exactly that version instead (use it for minor/major bumps);
+#   · "Run workflow" lets you pick patch / minor / major by hand;
+#   · pushing a v* tag yourself still releases that exact version.
+# The release is published (not a draft) so `ghosttrace update` can find it.
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
+    # Path filters apply to branch pushes only; tag pushes always release.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "assets/readme/**"
+      - "LICENSE"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version to increase"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+# Releases run one at a time so two pushes can never compute the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      skip: ${{ steps.version.outputs.skip }}
+
+    steps:
+      - name: Checkout (with tags)
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Compute release version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [ "$REF_TYPE" = "tag" ]; then
+            version="${REF_NAME#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Invalid stable release tag: $REF_NAME (use something like v1.5.0)"
+              exit 1
+            fi
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # A commit that already carries a release tag (e.g. a re-run) is not released twice.
+          if git tag --points-at HEAD | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "HEAD is already released: $(git tag --points-at HEAD | tr '\n' ' ')"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base=$(grep -oP '(?<=<GhostTraceVersion>)[0-9]+\.[0-9]+\.[0-9]+(?=</GhostTraceVersion>)' Directory.Build.props)
+          latest=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -n 1 || true)
+
+          if [ -z "$latest" ] || [ "$(printf '%s\n%s\n' "$latest" "$base" | sort -V | tail -n 1)" != "$latest" ]; then
+            # No release yet, or Directory.Build.props was raised above the latest tag.
+            version="$base"
+          else
+            IFS=. read -r major minor patch <<< "$latest"
+            case "$BUMP" in
+              major) version="$((major + 1)).0.0" ;;
+              minor) version="$major.$((minor + 1)).0" ;;
+              *)     version="$major.$minor.$((patch + 1))" ;;
+            esac
+          fi
+
+          if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::Tag v$version already exists"
+            exit 1
+          fi
+
+          echo "Latest tag: ${latest:-none} · props: $base · releasing: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
   build-and-release:
+    needs: version
+    if: needs.version.outputs.skip != 'true'
     runs-on: windows-latest
     permissions:
       contents: write
@@ -16,25 +115,12 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: true
       CONFIGURATION: Release
       RUNTIME_ID: win-x64
-      PROJECT_VERSION: ${{ github.ref_name }}
+      PROJECT_VERSION: ${{ needs.version.outputs.version }}
+      RELEASE_TAG: v${{ needs.version.outputs.version }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v5
-
-      - name: Normalize version from tag
-        shell: pwsh
-        run: |
-          $version = "${{ github.ref_name }}"
-          if ($version.StartsWith('v')) {
-            $version = $version.Substring(1)
-          }
-
-          if (-not ($version -match '^\d+\.\d+\.\d+$')) {
-            throw "Tag inválida para release estável: ${{ github.ref_name }}. Use algo como v1.5.0"
-          }
-
-          "PROJECT_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v5
@@ -76,6 +162,7 @@ jobs:
           }
           Write-Host "OK: $file"
 
+      # `ghosttrace update` refuses to install an MSI that does not match this file.
       - name: Generate SHA256SUMS.txt
         shell: pwsh
         run: |
@@ -85,23 +172,32 @@ jobs:
           # Same layout as `sha256sum`, so it can be checked on any platform.
           "$hash  $($msi.Name)" | Out-File -FilePath (Join-Path $dir "SHA256SUMS.txt") -Encoding ascii
           Get-Content (Join-Path $dir "SHA256SUMS.txt")
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
           name: "GhostTrace v${{ env.PROJECT_VERSION }}"
-          draft: true
+          draft: false
           prerelease: false
+          make_latest: true
+          generate_release_notes: true
           body: |
             ## GhostTrace v${{ env.PROJECT_VERSION }}
 
             > "Desinstalou? Ele ainda tá aqui, bestinha."
 
             ### Download
-            [`GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi`](https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi)
+            [`GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi`](https://github.com/${{ github.repository }}/releases/download/${{ env.RELEASE_TAG }}/GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi)
 
             > O app detecta o idioma do Windows automaticamente (pt-BR, en-US, es-ES).
 
-            ### Verificação
+            ### Atualizar
+            Já tem o GhostTrace instalado? Use **Verificar atualizações** no menu, ou rode `GhostTrace.CLI update` como Administrador.
+            O instalador é baixado deste release e só é executado se o SHA-256 bater com `SHA256SUMS.txt`.
+
+            ### Verificação manual
             Compare o hash do instalador com `SHA256SUMS.txt`:
             `Get-FileHash .\GhostTrace-${{ env.PROJECT_VERSION }}-x64.msi -Algorithm SHA256`
 

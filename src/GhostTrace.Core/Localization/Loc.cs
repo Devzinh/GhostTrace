@@ -92,7 +92,7 @@ public static class Loc
         Guarantee1 = "A varredura é somente leitura — nada é alterado durante o scan.",
         Guarantee2 = "A remoção só ocorre após você selecionar e confirmar (SIM), com log.",
         Guarantee3 = "Evidência forense (execução/histórico) nunca é apagável.",
-        Guarantee4 = "Nenhuma chamada de rede é feita.",
+        Guarantee4 = "A varredura nunca usa a rede; ela só é usada quando você pede uma atualização.",
         PressAnyKey = "Pressione qualquer tecla para voltar...",
 
         PanelHeaderHunter = "GhostTrace  v{0}  -  Caçador de Rastros",
@@ -202,6 +202,23 @@ public static class Loc
         RptAllFindings = "Todos os achados",
         RptNoErrors = "Nenhum erro.",
         RptCategory = "Categoria",
+
+        MenuUpdateTitle = "Verificar atualizações",
+        MenuUpdateDesc = "Baixar e instalar a versão mais recente",
+        UpdNetworkNote = "Conectando ao github.com — só agora, porque você pediu. A varredura nunca usa a rede.",
+        UpdChecking = "Procurando uma versão mais nova…",
+        UpdNoRelease = "Nenhuma versão publicada com instalador foi encontrada.",
+        UpdUpToDateFmt = "Você já tem a versão mais recente ({0}).",
+        UpdAvailableFmt = "A versão {0} está disponível (você tem a {1}).",
+        UpdReleaseNotes = "Notas da versão",
+        UpdPromptInstall = "Baixar e instalar agora?",
+        UpdUseYes = "Execute \"GhostTrace.CLI update --yes\" para instalar.",
+        UpdNoChecksum = "Esta versão não tem SHA256SUMS.txt — um instalador não verificado nunca é executado.",
+        UpdDownloadingFmt = "Baixando {0}",
+        UpdVerified = "SHA-256 verificado.",
+        UpdLaunching = "Iniciando o instalador — o GhostTrace vai fechar agora e a nova versão o substitui.",
+        UpdErrorFmt = "Falha na atualização: {0}",
+        UpdCancelled = "Atualização cancelada — nada foi instalado.",
     };
 
     public static readonly LocaleStrings Spanish = new()
@@ -242,7 +259,7 @@ public static class Loc
         Guarantee1 = "El escaneo es solo-lectura — nada se modifica al escanear.",
         Guarantee2 = "La eliminación ocurre solo tras seleccionar y confirmar (SÍ), con registro.",
         Guarantee3 = "La evidencia forense (ejecución/historial) nunca es eliminable.",
-        Guarantee4 = "No se realizan llamadas de red.",
+        Guarantee4 = "El escaneo nunca usa la red; solo se usa cuando pides una actualización.",
         PressAnyKey = "Presione cualquier tecla para volver...",
 
         PanelHeaderHunter = "GhostTrace  v{0}  -  Cazador de Rastros",
@@ -352,5 +369,22 @@ public static class Loc
         RptAllFindings = "Todos los hallazgos",
         RptNoErrors = "Sin errores.",
         RptCategory = "Categoría",
+
+        MenuUpdateTitle = "Buscar actualizaciones",
+        MenuUpdateDesc = "Descargar e instalar la última versión",
+        UpdNetworkNote = "Conectando a github.com — solo ahora, porque lo pediste. El escaneo nunca usa la red.",
+        UpdChecking = "Buscando una versión más reciente…",
+        UpdNoRelease = "No se encontró ninguna versión publicada con instalador.",
+        UpdUpToDateFmt = "Ya tienes la última versión ({0}).",
+        UpdAvailableFmt = "La versión {0} está disponible (tienes la {1}).",
+        UpdReleaseNotes = "Notas de la versión",
+        UpdPromptInstall = "¿Descargar e instalar ahora?",
+        UpdUseYes = "Ejecuta \"GhostTrace.CLI update --yes\" para instalarla.",
+        UpdNoChecksum = "Esta versión no tiene SHA256SUMS.txt — nunca se ejecuta un instalador sin verificar.",
+        UpdDownloadingFmt = "Descargando {0}",
+        UpdVerified = "SHA-256 verificado.",
+        UpdLaunching = "Iniciando el instalador — GhostTrace se cerrará ahora y la nueva versión lo reemplazará.",
+        UpdErrorFmt = "Error al actualizar: {0}",
+        UpdCancelled = "Actualización cancelada — no se instaló nada.",
     };
 }

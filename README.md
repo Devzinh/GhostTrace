@@ -22,7 +22,7 @@ GhostTrace turns that broad question into a focused, local investigation:
 
 - **One focused hunt** across 19 forensic modules, plus 3 directed collectors (22 in total).
 - **Evidence by source**, with findings, errors, and metadata kept per module.
-- **Offline by design**, with no telemetry, uploads, or cloud dependency.
+- **Offline by design**, with no telemetry, uploads, or cloud dependency. The only network access is the update check, and only when you ask for it.
 - **Audit-ready output**, including TXT records, JSON outputs for directed collectors, and cleanup logs.
 - **Human-controlled cleanup**, never automatic remediation.
 
@@ -109,6 +109,7 @@ GhostTrace.CLI scan --name nvidia --quiet --output C:\Cases\Host1
 | Write a script-friendly scan record | `GhostTrace.CLI scan --name <n> --quiet --output <directory>` |
 | Correlate Task Scheduler COM and TaskCache | `GhostTrace.CLI scan-tasks-correlate-json --output <report.json>` |
 | Inspect a directory, Registry key, or Event Log | `scan-fs-json`, `scan-reg-json`, `scan-evt-json` |
+| Check for a newer version / update | `GhostTrace.CLI update --check` / `GhostTrace.CLI update` |
 
 Choose the interface language with `--lang`:
 
@@ -130,6 +131,12 @@ GhostTrace.CLI --lang pt-BR
 | `130` | Cancelled by the operator (`Ctrl+C`) |
 
 The `scan-*-json` collectors return `0` when the JSON report was written, `1` on invalid arguments or a write failure, and `130` when cancelled. Invalid command-line syntax also returns `1`.
+
+`update` returns `0` when already up to date or once the installer has started, `1` when the check, download or verification failed, `2` when a newer version exists and was not installed (`--check`, or no console to confirm), and `130` when cancelled.
+
+### Updating
+
+Pick **Check for updates** in the menu, or run `GhostTrace.CLI update` from an elevated prompt (`--yes` skips the confirmation). GhostTrace reads the latest published release on GitHub, downloads its MSI and runs it **only if** its SHA-256 matches the release's `SHA256SUMS.txt`. The MSI upgrades the installed version in place. Nothing is checked automatically: scans never touch the network.
 
 ## From collection to review
 
@@ -203,7 +210,7 @@ The `scan-*-json` collectors return `0` when the JSON report was written, `1` on
 
 GhostTrace is a **read-only collector by default**. Its cleanup workflow targets software leftovers, not automatic malware remediation.
 
-- No network calls, telemetry, evidence upload, or cloud account is required.
+- Scans make no network calls. There is no telemetry, evidence upload, or cloud account. The network is used only by `update`, when you run it.
 - Cleanup starts with no preselected item and requires explicit selection plus typed confirmation.
 - Execution caches and activity histories are never cleanup candidates.
 - A directory is removable only when it is directly under a trusted root, exactly matches the target name, and is not a junction or symlink.
@@ -237,6 +244,7 @@ GhostTrace is a **read-only collector by default**. Its cleanup workflow targets
 - Pull requests restore, build, and test on Windows with .NET 10.
 - The release gate tests the full `GhostTrace.sln` before building the MSI.
 - Both `src/GhostTrace.Tests` and `tests/GhostTrace.Tests.Unit` are included in the solution and CI.
+- Every push to `main` that changes the product publishes a release automatically: the patch number goes up (`1.5.0` → `1.5.1`). Raise `GhostTraceVersion` in `Directory.Build.props` to release a new minor/major version, or run the release workflow by hand and choose `patch`, `minor` or `major`.
 - Stable releases accept only `v<major>.<minor>.<patch>` tags.
 - GhostTrace is released under the [MIT License](LICENSE).
 
