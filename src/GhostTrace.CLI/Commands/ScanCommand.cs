@@ -399,11 +399,15 @@ public class ScanCommand : Command
         };
 
         string name = Markup.Escape(DisplayName(m.ModuleName).PadRight(nameWidth));
-        string collected = $"[{WelcomeScreen.BrandDim}]{m.TotalFindings,6} {Markup.Escape(s.RptFindings.ToLowerInvariant())}[/]";
+        // Pad both words to the plural's width so the columns stay aligned.
+        int findingsWidth = Math.Max(s.FindingOne.Length, s.FindingMany.Length);
+        int tracesWidth = Math.Max(s.TraceOne.Length, s.TraceMany.Length);
+        string findingsWord = Plural(m.TotalFindings, s.FindingOne, s.FindingMany).PadRight(findingsWidth);
+        string collected = $"[{WelcomeScreen.BrandDim}]{m.TotalFindings,6} {Markup.Escape(findingsWord)}[/]";
         string traces = hunting
             ? (m.TotalMatches > 0
-                ? $"  [bold {WelcomeScreen.BrandAccent}]{m.TotalMatches,4} {Markup.Escape(s.LblTraces.ToLowerInvariant())}[/]"
-                : $"  [{WelcomeScreen.BrandDim}]{"·",4} {new string(' ', s.LblTraces.Length)}[/]")
+                ? $"  [bold {WelcomeScreen.BrandAccent}]{m.TotalMatches,4} {Markup.Escape(Plural(m.TotalMatches, s.TraceOne, s.TraceMany).PadRight(tracesWidth))}[/]"
+                : $"  [{WelcomeScreen.BrandDim}]{"·",4} {new string(' ', tracesWidth)}[/]")
             : string.Empty;
         string errors = m.Errors.Count > 0
             ? $"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(string.Format(s.ErrorsCountFmt, m.Errors.Count))}[/]"
@@ -476,31 +480,37 @@ public class ScanCommand : Command
             .Title($"[bold {WelcomeScreen.BrandAccent}]{Markup.Escape(string.Format(s.MatchesTitleFmt, filterTerm))}[/]")
             .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColTechnique)}[/]").NoWrap())
             .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColCategory)}[/]").NoWrap())
-            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColArtifact)}[/]"))
+            .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColArtifact)}[/]").NoWrap())
             .AddColumn(new TableColumn($"[{WelcomeScreen.BrandAccent}]{Markup.Escape(s.ColWhen)}[/]").NoWrap());
 
         const int maxRows = 60; // keep the console readable; the .txt has the full set
-        int shown = 0;
+        var rows = moduleResults
+            .SelectMany(m => m.MatchedFindings.Select(f => (Technique: DisplayName(m.ModuleName), Finding: f)))
+            .Take(maxRows)
+            .Select(r => (r.Technique, Category: s.CategoryLabel(r.Finding.Category), r.Finding))
+            .ToList();
+        int shown = rows.Count;
 
-        foreach (var m in moduleResults)
+        // Paths never wrap mid-word: they are shortened in the middle instead, so the drive
+        // and the file name both stay visible. 13 = table borders + cell padding.
+        const int whenWidth = 16;
+        int techniqueWidth = Math.Max(s.ColTechnique.Length, rows.Max(r => r.Technique.Length));
+        int categoryWidth = Math.Max(s.ColCategory.Length, rows.Max(r => r.Category.Length));
+        int artifactWidth = Math.Max(30, AnsiConsole.Profile.Width - techniqueWidth - categoryWidth - whenWidth - 13);
+
+        foreach (var (technique, category, f) in rows)
         {
-            foreach (var f in m.MatchedFindings)
-            {
-                if (shown >= maxRows) break;
-                string when = f.TimestampUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-";
-                string artifact = f.Description.Length > 90 ? f.Description[..89] + "…" : f.Description;
-                bool suspicious = f.RawValue?.Contains("SUSPICIOUS", StringComparison.Ordinal) == true;
+            string when = f.TimestampUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "-";
+            bool suspicious = f.RawValue?.Contains("SUSPICIOUS", StringComparison.Ordinal) == true;
+            string artifact = ShortenMiddle(f.Description, suspicious ? artifactWidth - 2 : artifactWidth);
 
-                table.AddRow(
-                    Markup.Escape(DisplayName(m.ModuleName)),
-                    $"[{WelcomeScreen.BrandMuted}]{Markup.Escape(f.Category)}[/]",
-                    suspicious
-                        ? $"[{WelcomeScreen.BrandWarn}]⚑ {Markup.Escape(artifact)}[/]"
-                        : Markup.Escape(artifact),
-                    $"[{WelcomeScreen.BrandDim}]{when}[/]");
-                shown++;
-            }
-            if (shown >= maxRows) break;
+            table.AddRow(
+                Markup.Escape(technique),
+                $"[{WelcomeScreen.BrandMuted}]{Markup.Escape(category)}[/]",
+                suspicious
+                    ? $"[{WelcomeScreen.BrandWarn}]⚑ {Markup.Escape(artifact)}[/]"
+                    : Markup.Escape(artifact),
+                $"[{WelcomeScreen.BrandDim}]{when}[/]");
         }
 
         AnsiConsole.Write(table);
@@ -508,6 +518,48 @@ public class ScanCommand : Command
         {
             AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(string.Format(s.MoreTracesFmt, totalMatches - shown))}[/]");
         }
+    }
+
+    internal static string Plural(int count, string one, string many) => count == 1 ? one : many;
+
+    /// <summary>
+    /// Fits <paramref name="text"/> into <paramref name="max"/> characters. Paths lose their
+    /// middle folders ("C:\Program Files\…\app.exe") so the root and the file name survive;
+    /// other text is cut at the end.
+    /// </summary>
+    internal static string ShortenMiddle(string text, int max)
+    {
+        if (text.Length <= max) return text;
+        if (max < 8) return text[..Math.Max(0, max - 1)] + "…";
+
+        int lastSep = text.LastIndexOf('\\');
+        string tail = lastSep >= 0 ? text[(lastSep + 1)..] : string.Empty;
+        if (lastSep < 1 || tail.Length == 0 || tail.Length > max - 6)
+            return text[..(max - 1)] + "…";
+
+        // Keep as many leading folders as fit, cutting the head on a separator.
+        int headRoom = max - tail.Length - 2; // "…\"
+        int cut = text.LastIndexOf('\\', Math.Min(headRoom - 1, lastSep - 1));
+        string head = cut >= 2 ? text[..(cut + 1)] : text[..headRoom];
+        return head + "…\\" + tail;
+    }
+
+    /// <summary>Why nothing was offered for removal, grouped so the operator knows what to do.</summary>
+    private static void ExplainNothingRemovable(IReadOnlyList<ModuleScanResult> moduleResults)
+    {
+        var s = Loc.Current;
+        var matched = moduleResults.SelectMany(m => m.MatchedFindings).ToList();
+        int execution = matched.Count(f => f.Category == "ExecutionEvidence");
+        int hints = matched.Count(f => f.Category is "FilesystemTraceHint" or "FilesystemTrace" or "File");
+        int other = matched.Count - execution - hints;
+
+        AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandMuted}]{Markup.Escape(s.NothingRemovableHeader)}[/]");
+        if (execution > 0)
+            AnsiConsole.MarkupLine($"    [{WelcomeScreen.BrandDim}]· {Markup.Escape(string.Format(s.KeptExecutionFmt, execution))}[/]");
+        if (hints > 0)
+            AnsiConsole.MarkupLine($"    [{WelcomeScreen.BrandWarn}]· {Markup.Escape(string.Format(s.KeptHintFmt, hints))}[/]");
+        if (other > 0)
+            AnsiConsole.MarkupLine($"    [{WelcomeScreen.BrandDim}]· {Markup.Escape(string.Format(s.KeptOtherFmt, other))}[/]");
     }
 
     private static void RenderSummary(FullScanReport report, int techniques)
@@ -598,7 +650,7 @@ public class ScanCommand : Command
         AnsiConsole.WriteLine();
         if (removable.Count == 0)
         {
-            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandDim}]{Markup.Escape(s.NoRemovable)}[/]");
+            ExplainNothingRemovable(moduleResults);
             return;
         }
 

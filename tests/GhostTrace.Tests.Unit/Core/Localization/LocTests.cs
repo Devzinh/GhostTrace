@@ -56,8 +56,22 @@ public class LocTests
         {
             foreach (var prop in typeof(LocaleStrings).GetProperties())
             {
+                if (prop.PropertyType != typeof(string)) continue;
                 var value = prop.GetValue(locale) as string;
                 Assert.False(string.IsNullOrEmpty(value), $"{prop.Name} is empty");
+            }
+        }
+    }
+
+    [Fact]
+    public void AllLanguages_LabelEveryCategory()
+    {
+        foreach (var locale in new[] { Loc.Portuguese, Loc.Spanish })
+        {
+            foreach (var (category, _) in Loc.English.CategoryLabels)
+            {
+                Assert.True(locale.CategoryLabels.TryGetValue(category, out var label) && label.Length > 0,
+                    $"{category} has no label");
             }
         }
     }
