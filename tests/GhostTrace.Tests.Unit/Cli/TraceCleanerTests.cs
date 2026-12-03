@@ -31,10 +31,12 @@ public class TraceCleanerTests
     public void SharedSystemFolders_AreNeverTrustedForRemoval(string folderName)
     {
         // Even when the hunted name equals a shared OS folder (e.g. "microsoft"), the
-        // cleaner must refuse to delete it recursively.
-        string path = Path.Combine(Path.GetTempPath(), folderName);
+        // cleaner must refuse to delete it recursively. The parent is a trusted leftover
+        // root (ProgramData), so only the shared-name rule can reject it.
+        string root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         Assert.True(ProtectedLocations.IsSharedFolderName(folderName));
-        Assert.False(TraceCleaner.IsTrustedRemovableDirectory(path));
+        Assert.False(TraceCleaner.IsTrustedRemovableDirectory(Path.Combine(root, folderName)));
+        Assert.True(TraceCleaner.IsTrustedRemovableDirectory(Path.Combine(root, "GhostTraceProductX")));
     }
 
     [Theory]

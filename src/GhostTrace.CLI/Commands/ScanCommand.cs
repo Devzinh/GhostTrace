@@ -260,8 +260,13 @@ public class ScanCommand : Command
             AnsiConsole.WriteLine();
             bool exportReport = AnsiConsole.Prompt(
                 Confirm($"[bold]{Markup.Escape(s.PromptExportReport)}[/]", defaultValue: false));
-            if (exportReport && TryWriteReport(fullReport, txtFilePath, quiet: false))
+            if (exportReport)
             {
+                if (!TryWriteReport(fullReport, txtFilePath, quiet: false))
+                {
+                    // The operator asked for a report that does not exist: that is a failure.
+                    return ExitCodes.Failure;
+                }
                 AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandOk}]✓[/] [{WelcomeScreen.BrandDim}]{Markup.Escape(s.LblReport)}:[/] {Markup.Escape(txtFilePath)}");
             }
 
@@ -644,6 +649,7 @@ public class ScanCommand : Command
 
         int removed = 0, skipped = 0, errored = 0;
         var log = new List<string>();
+        string logPath = Path.Combine(outputDir, $"ghosttrace-cleanup-log-{stamp}.txt");
         AnsiConsole.WriteLine();
 
         // Deletions must never be interrupted half-way: Ctrl+C is ignored until they end.
@@ -666,32 +672,32 @@ public class ScanCommand : Command
                 AnsiConsole.MarkupLine($"  [{color}][[{Markup.Escape(tag)}]][/] {Markup.Escape(outcome.Message)}");
                 log.Add($"[{tag}] {outcome.Message}");
             }
+
+            // Always record what was actually done — accountability for a destructive
+            // action. Still protected: Ctrl+C must not lose the log of completed deletions.
+            try
+            {
+                Directory.CreateDirectory(outputDir);
+                var header = new[]
+                {
+                    s.LogTitle,
+                    $"{s.LogGenerated} : {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}",
+                    $"{s.LogHost} : {Environment.MachineName}",
+                    $"{s.LogTarget} : {filterTerm}",
+                    string.Format(s.LogCounts, removed, skipped, errored),
+                    new string('=', 60),
+                };
+                File.WriteAllLines(logPath, header.Concat(log));
+            }
+            catch (Exception ex)
+            {
+                AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(string.Format(s.ReportWriteWarnFmt, ex.Message))}[/]");
+                logPath = string.Empty;
+            }
         }
         finally
         {
             cancellation.Protect = false;
-        }
-
-        // Always record what was actually done — accountability for a destructive action.
-        string logPath = Path.Combine(outputDir, $"ghosttrace-cleanup-log-{stamp}.txt");
-        try
-        {
-            Directory.CreateDirectory(outputDir);
-            var header = new[]
-            {
-                s.LogTitle,
-                $"{s.LogGenerated} : {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}",
-                $"{s.LogHost} : {Environment.MachineName}",
-                $"{s.LogTarget} : {filterTerm}",
-                string.Format(s.LogCounts, removed, skipped, errored),
-                new string('=', 60),
-            };
-            File.WriteAllLines(logPath, header.Concat(log));
-        }
-        catch (Exception ex)
-        {
-            AnsiConsole.MarkupLine($"  [{WelcomeScreen.BrandWarn}]{Markup.Escape(string.Format(s.ReportWriteWarnFmt, ex.Message))}[/]");
-            logPath = string.Empty;
         }
 
         AnsiConsole.WriteLine();

@@ -30,12 +30,14 @@ internal static class TraceCleaner
 
     public enum CleanupStatus { Removed, Skipped, Error }
 
-    public sealed record RemovableTrace(string Category, string Target, string ValueName)
+    /// <param name="IsDirectory">
+    /// Whether the target was a directory when it was collected (and so when the operator
+    /// approved it). Removal honours this kind: a trace approved as a file never reaches the
+    /// recursive directory branch, even if the path is swapped for a folder meanwhile.
+    /// </param>
+    public sealed record RemovableTrace(string Category, string Target, string ValueName, bool IsDirectory = false)
     {
         public bool IsRegistry => string.Equals(Category, "PersistenceRegistryRun", StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>True when the target is an existing on-disk directory (vs a file).</summary>
-        public bool IsDirectory => !IsRegistry && SafeIsDirectory(Target);
 
         public string Display => IsRegistry ? $"{Target} :: {ValueName}" : Target;
     }
@@ -67,7 +69,8 @@ internal static class TraceCleaner
                 string dedupeKey = $"{f.Category}|{f.Source}|{valueName}";
                 if (seen.Add(dedupeKey))
                 {
-                    list.Add(new RemovableTrace(f.Category, f.Source, valueName));
+                    bool isDirectory = valueName.Length == 0 && SafeIsDirectory(f.Source);
+                    list.Add(new RemovableTrace(f.Category, f.Source, valueName, isDirectory));
                 }
             }
         }
@@ -80,7 +83,7 @@ internal static class TraceCleaner
     {
         try
         {
-            return trace.IsRegistry ? RemoveRegistryValue(trace) : RemoveFilesystem(trace.Target);
+            return trace.IsRegistry ? RemoveRegistryValue(trace) : RemoveFilesystem(trace.Target, trace.IsDirectory);
         }
         catch (Exception ex)
         {
@@ -119,10 +122,15 @@ internal static class TraceCleaner
                string.Equals(Path.GetFileNameWithoutExtension(name), target, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static CleanupOutcome RemoveFilesystem(string path)
+    private static CleanupOutcome RemoveFilesystem(string path, bool approvedAsDirectory)
     {
         if (Directory.Exists(path))
         {
+            // The operator approved a file: never recurse into whatever now sits at that path.
+            if (!approvedAsDirectory)
+            {
+                return new CleanupOutcome(CleanupStatus.Skipped, string.Format(Loc.Current.BlockedDirFmt, path));
+            }
             // Recursive deletion is only allowed for validated product-owned
             // locations (direct children of the curated leftover roots). Anything
             // else — system dirs, drive roots, nested shared folders — is blocked.
