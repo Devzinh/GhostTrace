@@ -5,6 +5,7 @@
 O GhostTrace é um caçador de vestígios forenses locais no Windows para analistas de resposta a incidentes, administradores de sistema e usuários avançados focados em segurança. Ele mapeia persistência, execução, atividade e artefatos remanescentes em um registro auditável, oferecendo depois uma limpeza estritamente controlada apenas quando você escolher explicitamente.
 
 > **Projeto de estudo, feito com apoio de IA.** Sou técnico de suporte júnior aprendendo cibersegurança, não especialista forense. O GhostTrace é como eu estudo artefatos do Windows na prática. Trate os achados como material de aprendizado e confira qualquer coisa importante com ferramentas forenses estabelecidas.
+
 [![CI](https://github.com/Devzinh/GhostTrace/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Devzinh/GhostTrace/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Devzinh/GhostTrace?display_name=tag&sort=semver&style=flat-square)](https://github.com/Devzinh/GhostTrace/releases/latest)
 ![Windows](https://img.shields.io/badge/plataforma-Windows%2010%2F11%20x64-1F8FFF?style=flat-square)
