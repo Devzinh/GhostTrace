@@ -33,7 +33,7 @@ GhostTrace turns that broad question into a focused, local investigation:
 | Operating system | Windows 10 or 11, x64 |
 | Privileges | Administrator, required to read protected artifacts |
 | Runtime | None. The MSI is self-contained. |
-| Disk | <!-- CONFIRME --> ~NN MB installed, plus space for report output |
+
 
 ## Verify your download
 
